@@ -2,7 +2,7 @@ name: Market Stripe sandbox check
 on:
   push:
     branches: [eventiefiere-market-v3]
-    paths: ['.github/workflows/market-stripe-sandbox.yml']
+    paths: ['.github/workflows/market-stripe-sandbox.yml', 'scripts/check-market-providers.mjs']
 permissions:
   contents: read
 jobs:
