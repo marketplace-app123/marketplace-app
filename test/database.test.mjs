@@ -198,8 +198,8 @@ test('migrations enforce ownership, moderation, chat visibility, blocking and pr
     await pg.query(savePackage,[shipListing]);
     await pg.exec('reset role');
     await pg.query(`insert into public.sandbox_shipping_quotes
-      (id,buyer_id,listing_id,listing_updated_at,shipping_cents,service_code,delivery,origin_postal_code,destination_postal_code,packages,expires_at,package_revision)
-      select $1,$2,id,updated_at,650,'fixture','home','27050','00144','[{}]',now()-interval '1 minute',parcel.revision
+      (id,buyer_id,listing_id,listing_updated_at,shipping_cents,service_code,delivery,origin_postal_code,destination_postal_code,packages,expires_at,package_revision,service_point_id,service_point_name)
+      select $1,$2,id,updated_at,650,'fixture','pickup','27050','00144','[{}]',now()-interval '1 minute',parcel.revision,'12345','Punto di prova'
       from public.listings item join public.sandbox_listing_packages parcel on parcel.listing_id=item.id where item.id=$3`, [shipQuote,buyer,shipListing]);
     await actAs(buyer);
     await assert.rejects(pg.query(ship, [shipListing,shipRequest,shipQuote]), /scaduto/);
@@ -219,6 +219,9 @@ test('migrations enforce ownership, moderation, chat visibility, blocking and pr
     const shipped = (await pg.query(ship, [shipListing,shipRequest,shipQuote])).rows[0];
     assert.equal(shipped.total_cents,1770);
     assert.equal(shipped.fulfillment,'shipping');
+    assert.equal(shipped.shipping_destination_postal_code,'00144');
+    assert.equal(shipped.shipping_service_point_id,'12345');
+    assert.equal(shipped.shipping_service_point_name,'Punto di prova');
     assert.equal((await pg.query(ship, [shipListing,shipRequest,shipQuote])).rows[0].id,shipped.id);
     await assert.rejects(pg.query(reserve, [shipListing,shipRequest]), /diversa/);
     const pruneQuotes = 'select public.prune_expired_sandbox_shipping_quotes() as removed';
@@ -226,8 +229,8 @@ test('migrations enforce ownership, moderation, chat visibility, blocking and pr
     await pg.exec('reset role');
     await pg.query("update public.sandbox_shipping_quotes set expires_at=now()-interval '1 minute' where id=$1",[shipQuote]);
     await pg.query(`insert into public.sandbox_shipping_quotes
-      (buyer_id,listing_id,listing_updated_at,shipping_cents,service_code,delivery,origin_postal_code,destination_postal_code,packages,expires_at)
-      select buyer_id,listing_id,listing_updated_at,shipping_cents,service_code,delivery,origin_postal_code,destination_postal_code,packages,expiry
+      (buyer_id,listing_id,listing_updated_at,shipping_cents,service_code,delivery,origin_postal_code,destination_postal_code,packages,expires_at,service_point_id,service_point_name)
+      select buyer_id,listing_id,listing_updated_at,shipping_cents,service_code,delivery,origin_postal_code,destination_postal_code,packages,expiry,service_point_id,service_point_name
       from public.sandbox_shipping_quotes cross join (values
         (now()-interval '1 minute'),(now()+interval '1 minute')) dates(expiry) where id=$1`, [shipQuote]);
     await pg.exec('set role service_role');

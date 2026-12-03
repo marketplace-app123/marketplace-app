@@ -64,6 +64,11 @@ export default function SandboxOrders({ user, Button, Choices, Field, styles: s,
         <Text style={s.label}>{order.listing_title}</Text>
         <Text>{order.buyer_id === user ? 'Acquisto' : 'Vendita'} · {labels[order.state]}</Text>
         <Text>{euros.format(order.total_cents / 100)}</Text>
+        {order.fulfillment === 'shipping' && order.shipping_destination_postal_code && <Text>
+          {order.shipping_service_point_id
+            ? 'Punto di ritiro · ' + (order.shipping_service_point_name || order.shipping_service_point_id)
+            : 'Consegna a domicilio'} · {order.shipping_destination_postal_code}
+        </Text>}
         {order.fulfillment === 'shipping' && <ShipmentTracking order={order} user={user}
           Button={Button} Field={Field} run={run} busy={busy} onUpdate={async () => setOrders(await query())} />}
         {order.pickup_day && <Text>{tucanoAddress} · {fairDate(order.pickup_day)}</Text>}

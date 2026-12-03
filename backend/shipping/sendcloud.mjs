@@ -102,7 +102,10 @@ export function sendcloud({ apiKey, apiSecret, request = fetch }) {
       const { data } = await call('shipping-options', { method: 'POST', body });
       return (data ?? []).map(item => quote(item, delivery))
         .filter(rate => rate && (!point?.carrier || point.carrier === rate.carrier))
-        .sort((a,b) => a.cents - b.cents);
+        .sort((a,b) => a.cents - b.cents)
+        .map(rate => point && typeof point.name === 'string'
+          ? { ...rate, pickupPointName: point.name.trim().slice(0,160) || null }
+          : rate);
     },
 
     servicePoints,

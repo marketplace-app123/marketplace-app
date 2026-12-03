@@ -49,6 +49,8 @@
 
 - Prima di chiedere una tariffa per il ritiro, il backend verifica che il punto sia presente tra i risultati Sendcloud per il CAP cercato e filtra i servizi incompatibili quando il corriere è identificato. Verifica eseguita con risultati Sendcloud simulati.
 
+- Lo storico degli ordini di prova conserva il CAP di destinazione e identifica la consegna a domicilio o il punto di ritiro scelto, con il nome quando Sendcloud lo restituisce. La migrazione 023 recupera il CAP e il codice dei punti per gli ordini di prova precedenti.
+
 ## Risultati di collaudo
 
 - Test offline: PostgreSQL integrato per migrazioni/RLS, MFA, finestre commerciali, moderazione, chat, offerte, coda social e ordini; test Node per centesimi, idempotenza e firme.

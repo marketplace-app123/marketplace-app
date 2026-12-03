@@ -10,7 +10,7 @@ test('quotes use Italian CAP, package measurements and authoritative EUR totals'
       if (target.pathname.endsWith('/service-points')) {
         assert.equal(target.searchParams.get('address_postal_code'),'00144');
         return Response.json({ data:{ results:[
-          { id:12345, address:{ country_code:'IT' }, carrier:{ code:'mio-corriere' } },
+          { id:12345, name:'Punto di prova', address:{ country_code:'IT' }, carrier:{ code:'mio-corriere' } },
           { id:12346, is_expired:true, address:{ country_code:'IT' } },
         ] } });
       }
@@ -38,7 +38,9 @@ test('quotes use Italian CAP, package measurements and authoritative EUR totals'
     fromPostalCode:'27050',toPostalCode:'00144',delivery:'pickup',servicePointId:'12345',
     packages:[{ weightGrams:2450,lengthCm:30,widthCm:20,heightCm:10 }],
   };
-  assert.deepEqual((await result.rates(input)).map(item => [item.id,item.cents]),[['P',400],['A',750],['B',1200]]);
+  const pickupRates = await result.rates(input);
+  assert.deepEqual(pickupRates.map(item => [item.id,item.cents]),[['P',400],['A',750],['B',1200]]);
+  assert.ok(pickupRates.every(item => item.pickupPointName === 'Punto di prova'));
   assert.deepEqual((await result.rates({ ...input,delivery:'home' })).map(item => item.id),['A','B']);
   await assert.rejects(result.rates({ ...input,toPostalCode:'144' }),/CAP/);
   await assert.rejects(result.rates({ ...input,servicePointId:null }),/ritiro/);

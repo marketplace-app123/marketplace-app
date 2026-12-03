@@ -166,6 +166,7 @@ export function createSandboxServer({
           packages: payload.packages.map(({ weightGrams, lengthCm, widthCm, heightCm }) =>
             ({ weightGrams, lengthCm, widthCm, heightCm })),
           service_point_id: payload.delivery === 'pickup' ? String(payload.servicePointId) : null,
+          service_point_name: payload.delivery === 'pickup' ? rate.pickupPointName ?? null : null,
         }));
         const saved = await unwrap(service.from('sandbox_shipping_quotes').insert(rows).select('id,service_code,shipping_cents'));
         return send(200, { data: saved.map(quote => {
