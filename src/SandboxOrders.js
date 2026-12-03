@@ -45,7 +45,7 @@ export default function SandboxOrders({ user, Button, Choices, Field, styles: s,
   const [reviewOrder, setReviewOrder] = useState(null);
   const [rating, setRating] = useState('');
   const [comment, setComment] = useState('');
-  const query = () => result(db.from('sandbox_orders').select('*,sandbox_order_reviews(rating,comment)')
+  const query = () => result(db.from('sandbox_orders').select('*,sandbox_order_reviews(rating,comment),sandbox_buyer_disputes(outcome,outcome_reason)')
     .order('created_at', { ascending: false }).limit(50));
 
   useEffect(() => {
@@ -73,7 +73,8 @@ export default function SandboxOrders({ user, Button, Choices, Field, styles: s,
     {!orders.length && <Text>Nessun ordine di prova.</Text>}
     {orders.map(order => {
       const review = order.sandbox_order_reviews;
-      const canDispute = order.buyer_id === user && (order.state === 'paid' ||
+      const dispute = order.sandbox_buyer_disputes;
+      const canDispute = order.buyer_id === user && !dispute && (order.state === 'paid' ||
         (order.state === 'received' && order.received_at &&
           Date.now() < Date.parse(order.received_at) + order.dispute_hours * 3600000));
       const canReview = order.buyer_id === user && order.received_at &&
@@ -95,6 +96,9 @@ export default function SandboxOrders({ user, Button, Choices, Field, styles: s,
             await result(db.rpc('confirm_sandbox_receipt',{ order_uuid:order.id }));
             setOrders(await query());
           })} />}
+        {dispute?.outcome && <Text>
+          {dispute.outcome === 'refunded' ? 'Rimborso confermato' : 'Contestazione respinta'} · {dispute.outcome_reason}
+        </Text>}
         {canDispute && <BuyerDispute order={order} Button={Button} Field={Field} run={run}
           busy={busy} onUpdate={async () => setOrders(await query())} />}
         {review && <View>

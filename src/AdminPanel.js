@@ -14,6 +14,28 @@ function integer(value) {
   return Number(value);
 }
 
+function DisputeResolution({ item, Button, Field, styles: s, run, busy, onUpdate }) {
+  const [reason, setReason] = useState('');
+  const refunded = item.sandbox_orders?.state === 'refunded';
+  return <View style={s.card}>
+    <Text>{item.reason}</Text>
+    <Text selectable>Ordine {item.order_id}</Text>
+    <Text>{new Date(item.created_at).toLocaleDateString('it-IT')}</Text>
+    {item.outcome ? <Text>{item.outcome === 'refunded' ? 'Rimborso confermato' : 'Contestazione respinta'} · {item.outcome_reason}</Text>
+      : <>
+        <Field label="Motivazione dell’esito" value={reason} onChangeText={setReason} multiline
+          maxLength={1000} editable={!busy} />
+        <Button quiet label={refunded ? 'Registra rimborso confermato' : 'Respingi contestazione'}
+          disabled={busy || reason.trim().length < 10} onPress={() => run(async () => {
+            await result(db.rpc('resolve_sandbox_buyer_dispute', {
+              order_uuid: item.order_id, next_outcome: refunded ? 'refunded' : 'dismissed', explanation: reason,
+            }));
+            await onUpdate();
+          })} />
+      </>}
+  </View>;
+}
+
 export default function AdminPanel({ Button, Field, styles: s, run, busy, onClose, photosFor }) {
   const [authorized, setAuthorized] = useState(false);
   const [enrollment, setEnrollment] = useState(null);
@@ -40,7 +62,7 @@ export default function AdminPanel({ Button, Field, styles: s, run, busy, onClos
       result(db.from('listings').select('*').eq('status', 'pending').order('created_at').limit(50)),
       result(db.from('reports').select('*').order('created_at', { ascending: false }).limit(50)),
       result(db.from('privacy_requests').select('*').in('state', ['open', 'processing']).order('created_at').limit(50)),
-      result(db.from('sandbox_buyer_disputes').select('order_id,reason,created_at,sandbox_orders(state)')
+      result(db.from('sandbox_buyer_disputes').select('order_id,reason,created_at,outcome,outcome_reason,sandbox_orders(state)')
         .order('created_at', { ascending: false }).limit(50)),
     ]);
     setCounts(stats);
@@ -117,12 +139,8 @@ export default function AdminPanel({ Button, Field, styles: s, run, busy, onClos
       </View>)}
       <Text style={s.heading}>Contestazioni degli acquisti di prova</Text>
       {!disputes.length && <Text>Nessuna contestazione ricevuta.</Text>}
-      {disputes.map(item => <View style={s.card} key={item.order_id}>
-        <Text>{item.reason}</Text>
-        <Text selectable>Ordine {item.order_id}</Text>
-        <Text>{new Date(item.created_at).toLocaleDateString('it-IT')}</Text>
-        <Text>{item.sandbox_orders?.state === 'refunded' ? 'Rimborsato in sandbox' : 'Da esaminare'}</Text>
-      </View>)}
+      {disputes.map(item => <DisputeResolution key={item.order_id} item={item}
+        Button={Button} Field={Field} styles={s} run={run} busy={busy} onUpdate={load} />)}
       <View style={s.card}>
         <Text style={s.heading}>Presenze degli espositori</Text>
         <Field label="ID profilo espositore" value={attendance.seller}

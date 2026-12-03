@@ -314,6 +314,30 @@ test('migrations enforce ownership, moderation, chat visibility, blocking and pr
     assert.deepEqual((await pg.query('select reason from public.sandbox_buyer_disputes')).rows,[]);
     await pg.exec("select set_config('request.jwt.claim.aal','aal2',false)");
     assert.deepEqual((await pg.query('select reason from public.sandbox_buyer_disputes')).rows,[{ reason }]);
+    const resolve = 'select public.resolve_sandbox_buyer_dispute($1,$2,$3)';
+    const explanation = 'Esito del controllo di prova';
+    await actAs(buyer);
+    await assert.rejects(pg.query(resolve,[shipped.id,'dismissed',explanation]), /riservato/);
+    await actAs(outsider);
+    await assert.rejects(pg.query(resolve,[shipped.id,'dismissed',explanation]), /gestore/);
+    await assert.rejects(pg.query(resolve,[shipped.id,'refunded',explanation]), /conferma del rimborso/);
+    await pg.exec('reset role; set role service_role');
+    await pg.query("select public.record_sandbox_payment($1,'evt_refunded','refunded','pi_tracking',1770,'eur')",[shipped.id]);
+    await actAs(outsider);
+    await pg.query(resolve,[shipped.id,'refunded',explanation]);
+    await assert.rejects(pg.query(resolve,[shipped.id,'refunded',explanation]), /già chiusa/);
+    await pg.exec('reset role');
+    await pg.query('update public.sandbox_orders set received_at=now() where id=$1',[order.id]);
+    await actAs(buyer);
+    await pg.query(dispute,[order.id,'Articolo da verificare']);
+    await actAs(outsider);
+    await pg.query(resolve,[order.id,'dismissed',explanation]);
+    assert.equal((await pg.query('select count(*)::integer as count from public.admin_activity where action=$1',
+      ['sandbox.dispute.resolved'])).rows[0].count,2);
+    await actAs(buyer);
+    assert.deepEqual((await pg.query('select state from public.sandbox_orders where id=$1',[order.id])).rows,[{ state:'received' }]);
+    assert.deepEqual((await pg.query('select outcome,outcome_reason from public.sandbox_buyer_disputes order by outcome')).rows,
+      [{ outcome:'dismissed',outcome_reason:explanation },{ outcome:'refunded',outcome_reason:explanation }]);
 
   } finally {
     await pg.close();
