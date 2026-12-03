@@ -4,6 +4,7 @@ import { readFile } from 'node:fs/promises';
 import { parseEnv } from 'node:util';
 import { createHmac, randomUUID } from 'node:crypto';
 import { once } from 'node:events';
+import { sendcloud } from '../backend/shipping/sendcloud.mjs';
 import { createSandboxServer } from '../backend/payments/server.mjs';
 import { createClient } from '@supabase/supabase-js';
 
@@ -116,10 +117,32 @@ const stripeKey = process.env.MARKET_STRIPE_TEST_KEY;
 if (stripeKey) {
   assert.ok(/^sk_test_[a-z0-9]+$/i.test(stripeKey), 'È richiesta una chiave Stripe di test');
   const signingSecret = 'whsec_' + randomUUID();
+  await data(seller.db.rpc('save_sandbox_listing_package', {
+    item_uuid:listing.id, origin_postal:'27050', grams:750, length:30, width:20, height:15,
+  }));
+  const shippingProvider = sendcloud({
+    apiKey:'fixture', apiSecret:'fixture',
+    request:async (target, spec) => {
+      if (target.pathname.endsWith('/service-points')) {
+        assert.equal(target.searchParams.get('address_postal_code'),'00144');
+        return Response.json({ data:{ results:[{
+          id:12345, name:'Punto di collaudo', carrier:{ code:'fixture' }, address:{ country_code:'IT' },
+        }] } });
+      }
+      assert.equal(target.pathname,'/api/v3/shipping-options');
+      const body = JSON.parse(spec.body);
+      assert.equal(body.from_address.postal_code,'27050');
+      assert.equal(body.parcels[0].weight.value,'0.750');
+      assert.equal(body.to_service_point.id,'12345');
+      return Response.json({ data:[{ code:'pickup-fixture', carrier:{ code:'fixture' },
+        quotes:[{ price:{ total:{ value:'6.50',currency:'EUR' } } }] }] });
+    },
+  });
+
   const liveSandbox = createSandboxServer({
     supabaseUrl:url.href, publishableKey:env.ANON_KEY || env.PUBLISHABLE_KEY,
     serviceKey:env.SERVICE_ROLE_KEY || env.SECRET_KEY, stripeKey,
-    webhookSecret:signingSecret, returnOrigin:'https://example.com',
+    webhookSecret:signingSecret, returnOrigin:'https://example.com', shippingProvider,
   });
   async function stripe(path, method = 'GET') {
     const response = await fetch('https://api.stripe.com/v1/' + path, {
@@ -134,15 +157,24 @@ if (stripeKey) {
     await once(liveSandbox,'listening');
     const base = 'http://127.0.0.1:' + liveSandbox.address().port;
     const { session } = await data(buyer.db.auth.getSession());
-    const response = await fetch(base+'/checkout', {
+    const post = (path, body) => fetch(base+path, {
       method:'POST',
       headers:{ authorization:'Bearer '+session.access_token,'content-type':'application/json' },
-      body:JSON.stringify({ listingId:listing.id,offerId:offer,requestId:randomUUID(),fulfillment:'in_person' }),
+      body:JSON.stringify(body),
+    });
+    const quotation = await post('/shipping/quotes', {
+      listingId:listing.id, delivery:'pickup', toPostalCode:'00144', servicePointId:'12345',
+    });
+    assert.equal(quotation.status,200,'Preventivo di spedizione da fornitore simulato');
+    const { data:[quote] } = await quotation.json();
+    assert.equal(quote.cents,650);
+    const response = await post('/checkout', {
+      listingId:listing.id,offerId:offer,requestId:randomUUID(),fulfillment:'shipping',shippingQuoteId:quote.quoteId,
     });
     assert.equal(response.status,200,'Creazione della sessione sandbox');
     const started = await response.json();
     assert.match(started.id,/^cs_test_/);
-    assert.equal(started.quote.totalCents,1120);
+    assert.equal(started.quote.totalCents,1770);
     const expired = await stripe('checkout/sessions/' + encodeURIComponent(started.id) + '/expire','POST');
     assert.equal(expired.livemode,false);
     assert.equal(expired.status,'expired');
@@ -160,9 +192,9 @@ if (stripeKey) {
     const deliver = () => fetch(base+'/webhook',{ method:'POST', headers:{ 'stripe-signature':signature }, body });
     assert.equal((await deliver()).status,200);
     assert.equal((await deliver()).status,200);
-    const order = await data(buyer.db.from('sandbox_orders').select('state').eq('id',started.orderId).single());
-    assert.equal(order.state,'expired');
-    console.log('Stripe sandbox: sessione creata e fatta scadere, evento Stripe riprodotto localmente, ordine aggiornato una sola volta.');
+    const order = await data(buyer.db.from('sandbox_orders').select('state,total_cents,shipping_service_point_name').eq('id',started.orderId).single());
+    assert.deepEqual(order,{ state:'expired',total_cents:1770,shipping_service_point_name:'Punto di collaudo' });
+    console.log('Stripe sandbox: sessione con spedizione simulata creata e fatta scadere, evento Stripe riprodotto localmente e ordine aggiornato.');
   } finally {
     await new Promise((resolve,reject) => liveSandbox.close(error => error ? reject(error) : resolve()));
   }
