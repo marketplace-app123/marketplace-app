@@ -55,7 +55,6 @@ export function stripeSandbox({ key, returnOrigin, request = fetch }) {
         success_url: new URL('/?payment=return', origin).href,
         cancel_url: new URL('/?payment=cancel', origin).href,
         client_reference_id: order.id,
-        'payment_method_types[0]': 'card',
         'metadata[order_id]': order.id,
         'payment_intent_data[metadata][order_id]': order.id,
         'payment_intent_data[transfer_group]': 'market_order_' + order.id,

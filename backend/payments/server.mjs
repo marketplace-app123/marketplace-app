@@ -39,9 +39,10 @@ export function createSandboxServer({
   async function record(event) {
     const object = event.data?.object;
     if (!object) throw new Error('Oggetto evento mancante');
-    if (event.type === 'checkout.session.completed' && object.payment_status !== 'paid') return;
-    if (event.type === 'checkout.session.completed' || event.type === 'checkout.session.expired') {
-      const expiration = event.type === 'checkout.session.expired';
+    const completed = ['checkout.session.completed','checkout.session.async_payment_succeeded'].includes(event.type);
+    const expiration = ['checkout.session.expired','checkout.session.async_payment_failed'].includes(event.type);
+    if (completed && object.payment_status !== 'paid') return;
+    if (completed || expiration) {
       if (object.mode !== 'payment' || !uuid.test(object.metadata?.order_id ?? '') ||
           object.client_reference_id !== object.metadata.order_id || object.livemode !== false) {
         throw new Error('Sessione evento non valida');
