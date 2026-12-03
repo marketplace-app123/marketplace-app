@@ -113,6 +113,8 @@ test('migrations enforce ownership, moderation, chat visibility, blocking and pr
     await pg.exec("reset role; set role service_role");
     const claimed = await pg.query("select * from public.claim_social_job('facebook')");
     assert.equal(claimed.rows[0].state,'claimed');
+    await pg.query("select public.finish_social_submission($1,'submitted')",[claimed.rows[0].id]);
+    await assert.rejects(pg.query("select public.finish_social_submission($1,'submitted')",[claimed.rows[0].id]),/non disponibile/);
     assert.deepEqual((await pg.query("select * from public.claim_social_job('facebook')")).rows, []);
     await actAs(seller);
     await pg.query('delete from public.listing_social_consents where listing_id=$1', [listing]);
@@ -144,6 +146,7 @@ test('migrations enforce ownership, moderation, chat visibility, blocking and pr
     await pg.query(capture,[order.id,1120]);
     await pg.query(capture,[order.id,1120]);
     await actAs(seller);
+    assert.equal((await pg.query('select status from public.listings where id=$1',[listing])).rows[0].status,'sold');
     await assert.rejects(pg.query('select public.confirm_sandbox_receipt($1)',[order.id]), /non disponibile/);
     await actAs(buyer);
     await pg.query('select public.confirm_sandbox_receipt($1)',[order.id]);
