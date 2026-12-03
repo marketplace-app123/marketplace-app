@@ -166,7 +166,7 @@ export function createSandboxServer({
         let listing;
         if (payload.listingId != null) {
           if (!uuid.test(payload.listingId)) throw new ShippingInputError('Annuncio non valido');
-          listing = await unwrap(service.from('listings').select('id,updated_at')
+          listing = await unwrap(client.from('listings').select('id,updated_at')
             .eq('id', payload.listingId).eq('status', 'active').in('kind', ['sale','lot'])
             .neq('seller_id', data.user.id).maybeSingle());
           if (!listing) return send(409, { error: 'Annuncio non disponibile' });

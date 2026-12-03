@@ -69,6 +69,7 @@ test('checkout charges the shipping amount saved by the server, ignoring client 
   const quoteId = '00000000-0000-0000-0000-000000000077';
   const orderId = '00000000-0000-0000-0000-000000000078';
   let saved;
+  let listingVisible = false;
   const supabaseUrl = await listen(createServer(async (req, res) => {
     res.setHeader('content-type', 'application/json');
     const chunks = [];
@@ -78,8 +79,10 @@ test('checkout charges the shipping amount saved by the server, ignoring client 
     if (path === '/auth/v1/user') {
       res.end(JSON.stringify({ id: buyerId, email_confirmed_at: '2026-12-03T00:00:00Z' }));
     } else if (path === '/rest/v1/listings') {
-      res.end(JSON.stringify([{ id: listingId, updated_at: '2026-12-03T00:00:00Z' }]));
+      assert.equal(req.headers.authorization, 'Bearer buyer-fixture');
+      res.end(JSON.stringify(listingVisible ? [{ id: listingId, updated_at: '2026-12-03T00:00:00Z' }] : []));
     } else if (path === '/rest/v1/sandbox_listing_packages') {
+      assert.equal(listingVisible, true);
       res.end(JSON.stringify([{ postal_code: '27050', weight_grams: 750, length_cm: 30,
         width_cm: 20, height_cm: 15, revision: quoteId }]));
     } else if (path === '/rest/v1/sandbox_shipping_quotes') {
@@ -115,8 +118,11 @@ test('checkout charges the shipping amount saved by the server, ignoring client 
   const post = (path, body) => fetch(base + path, { method: 'POST',
     headers: { authorization: 'Bearer buyer-fixture', 'content-type': 'application/json' },
     body: JSON.stringify(body) });
-  const quotation = await post('/shipping/quotes', { listingId, delivery: 'home', fromPostalCode: '99999',
-    toPostalCode: '00144', shippingCents: 1, packages: [{ weightGrams: 500, lengthCm: 20, widthCm: 10, heightCm: 5 }] });
+  const quoteInput = { listingId, delivery: 'home', fromPostalCode: '99999',
+    toPostalCode: '00144', shippingCents: 1, packages: [{ weightGrams: 500, lengthCm: 20, widthCm: 10, heightCm: 5 }] };
+  assert.equal((await post('/shipping/quotes', quoteInput)).status, 409);
+  listingVisible = true;
+  const quotation = await post('/shipping/quotes', quoteInput);
   assert.equal(quotation.status, 200);
   assert.equal((await quotation.json()).data[0].quoteId, quoteId);
   const checkout = await post('/checkout', { listingId, requestId: orderId, fulfillment: 'shipping',
