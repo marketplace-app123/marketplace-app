@@ -73,6 +73,15 @@
 - I primi job iOS hanno evidenziato incompatibilità nella toolchain Swift e un download CocoaPods interrotto. Il workflow seleziona Xcode 26.4 o superiore, come richiesto da Expo SDK 58, e include una compilazione da sorgente come alternativa ai binari precompilati. La verifica in simulatore è distinta dalla distribuzione su dispositivi fisici. [Workflow nativi](https://github.com/marketplace-app123/marketplace-app/actions/workflows/market-native-beta.yml) · [Requisiti Expo SDK 58](https://docs.expo.dev/versions/v58.0.0/).
 - Il token Expo esistente è stato verificato in un workflow di sola lettura. L'autenticazione del connettore OpenAI Platform ha impedito la creazione della chiave. Nessun segreto è stato scritto. [Verifica Expo](https://github.com/marketplace-app123/marketplace-app/actions/runs/47073001658).
 
+## Collaudo della beta prima del lancio
+
+| Verifica | Esito e dipendenze |
+| --- | --- |
+| Ritorno Stripe sul web | Chromium ha verificato apertura del profilo dopo pagamento o annullamento e passaggio da ordine in attesa a pagato con conferma simulata. Per il collaudo distribuito servono un progetto Supabase isolato, un backend HTTPS con webhook sandbox e una build beta collegata a entrambi. |
+| Spedizione | I test verificano preventivi simulati, importo registrato al checkout e rifiuto dei preventivi per annunci non visibili all’acquirente. Tariffe, punti di ritiro e tracking del corriere richiedono credenziali Sendcloud di prova. |
+| Installazione | Una versione Android precedente si è avviata su emulatore. Gli APK della CI sono artefatti temporanei. La build aggiornata, il simulatore iOS e le prove su telefoni e tablet restano da verificare. |
+| Pubblicazione | Servono autorizzazioni degli store, verifica legale e collaudo dei servizi esterni. Make è previsto dopo gli altri collegamenti. |
+
 ## Piano tecnico residuo
 
 1. **Staging e autenticazione.** Configurare il progetto remoto isolato, email e redirect. Provare recupero password, TOTP e caricamento da dispositivi reali. Completare telefono, antifrode, moderazione immagini, revisione segnalazioni, sospensioni, backup/ripristino, monitoraggio, richieste privacy e cancellazione account.
