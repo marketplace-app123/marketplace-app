@@ -61,7 +61,11 @@ jobs:
       - name: Start isolated Supabase
         run: supabase --workdir "$MARKET_LOCAL_PROJECT_DIR" start -x studio,edge-runtime,logflare,vector,imgproxy,analytics,supavisor > "$RUNNER_TEMP/supabase-start.log" 2>&1
       - name: Prepare Stripe sandbox browser and webhook listener
-        if: github.event_name == 'push' && github.ref == 'refs/heads/eventiefiere-market-v3'
+        if: >-
+          github.event_name == 'push' &&
+          github.ref == 'refs/heads/eventiefiere-market-v3' &&
+          (contains(github.event.head_commit.message, '[stripe-manual]') ||
+          contains(github.event.head_commit.message, '[stripe-browser]'))
         run: |
           npm install --prefix "$RUNNER_TEMP/market-browser" playwright@1.58.2
           "$RUNNER_TEMP/market-browser/node_modules/.bin/playwright" install --with-deps chromium

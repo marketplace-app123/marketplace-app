@@ -39,6 +39,8 @@
 - Disponibile il comando `node scripts/check-market-providers.mjs` per aprire una sessione Stripe esclusivamente di test e consultare una tariffa Sendcloud senza creare etichette.
 - Stripe ha creato una sessione sandbox da 17,70 € usando il segreto GitHub Actions. Il checkout usa i metodi configurati nella sandbox. Nessun pagamento è stato completato. La prova Sendcloud attende le credenziali autorizzate. [Verifica Stripe](https://github.com/marketplace-app123/marketplace-app/actions/runs/47153831141).
 
+- Il 3 dicembre 2026 la prova manuale di ritiro a mano ha completato Stripe Checkout con carta di test. Articolo da 1,00 €, totale 1,75 €. Stripe CLI ha inoltrato la notifica firmata e il backend ha registrato l’ordine come pagato nel database isolato. Il ritorno a example.com era provvisorio. La beta distribuita e il webhook pubblico di staging restano da configurare e verificare. [Collaudo completo](https://github.com/marketplace-app123/marketplace-app/actions/runs/47158921374).
+
 ## Risultati di collaudo
 
 - Test offline: PostgreSQL integrato per migrazioni/RLS, MFA, finestre commerciali, moderazione, chat, offerte, coda social e ordini; test Node per centesimi, idempotenza e firme.
