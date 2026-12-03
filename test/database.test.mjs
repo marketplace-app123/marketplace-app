@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { readFile } from 'node:fs/promises';
+import { readFile, readdir } from 'node:fs/promises';
 import { PGlite } from '@electric-sql/pglite';
 
 const buyer = '00000000-0000-0000-0000-000000000001';
@@ -33,7 +33,8 @@ test('migrations enforce ownership, moderation, chat visibility, blocking and pr
       grant usage on schema auth,storage to anon,authenticated;
       grant select,insert,update,delete on storage.objects to anon,authenticated;
     `);
-    for (const path of ['schema.sql', 'migrations/002_marketplace.sql', 'migrations/003_commercial_policy.sql', 'migrations/004_operations.sql', 'migrations/005_offers.sql', 'migrations/006_privacy_and_social.sql', 'migrations/007_sandbox_orders.sql', 'migrations/008_explicit_client_grants.sql']) {
+    const migrations = (await readdir(new URL('../backend/migrations/', import.meta.url))).sort();
+    for (const path of ['schema.sql', ...migrations.map(file => 'migrations/' + file)]) {
       await pg.exec(await readFile(new URL('../backend/' + path, import.meta.url), 'utf8'));
     }
     await pg.exec(`
@@ -87,6 +88,14 @@ test('migrations enforce ownership, moderation, chat visibility, blocking and pr
     await assert.rejects(pg.query("select public.moderate_listing($1,true)", [listing]), /riservato/);
     await pg.exec("select set_config('request.jwt.claim.aal','aal2',false)");
     await pg.query("select public.moderate_listing($1,true)", [listing]);
+    await pg.query("select public.confirm_exhibitor_attendance($1,'tucano-1',now()-interval '29 days')",[seller]);
+    await pg.query("select public.confirm_exhibitor_attendance($1,'tucano-2',now()-interval '31 days')",[buyer]);
+    await actAs(buyer);
+    assert.equal((await pg.query('select exhibitor_eligible from public.commercial_terms()')).rows[0].exhibitor_eligible,false);
+    await actAs(seller);
+    assert.equal((await pg.query('select exhibitor_eligible from public.commercial_terms()')).rows[0].exhibitor_eligible,true);
+    assert.equal((await pg.query('select public.is_verified_exhibitor($1) as verified',[seller])).rows[0].verified,true);
+    await actAs(outsider);
     const counts = (await pg.query('select public.market_admin_counts() as counts')).rows[0].counts;
     assert.equal(counts.active, 1);
     assert.equal(counts.users, 3);

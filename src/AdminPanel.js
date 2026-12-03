@@ -23,23 +23,28 @@ export default function AdminPanel({ Button, Field, styles: s, run, busy, onClos
   const [listings, setListings] = useState([]);
   const [reports, setReports] = useState([]);
   const [preview, setPreview] = useState(null);
+  const [attendance, setAttendance] = useState({ seller: '', event: '', date: '' });
+  const [attendanceNotice, setAttendanceNotice] = useState('');
+  const [privacy, setPrivacy] = useState([]);
 
   async function load() {
     const allowed = await result(db.rpc('is_market_admin'));
     setAuthorized(allowed);
     if (!allowed) return;
-    const [stats, policy, prices, queue, flags] = await Promise.all([
+    const [stats, policy, prices, queue, flags, privacyQueue] = await Promise.all([
       result(db.rpc('market_admin_counts')),
       result(db.from('commercial_settings').select('*').single()),
       result(db.from('promotion_prices').select('*').order('code')),
       result(db.from('listings').select('*').eq('status', 'pending').order('created_at').limit(50)),
       result(db.from('reports').select('*').order('created_at', { ascending: false }).limit(50)),
+      result(db.from('privacy_requests').select('*').order('created_at', { ascending: false }).limit(50)),
     ]);
     setCounts(stats);
     setSettings(policy);
     setServices(prices);
     setListings(queue);
     setReports(flags);
+    setPrivacy(privacyQueue);
   }
 
   useEffect(() => { run(load); }, []);
@@ -104,6 +109,33 @@ export default function AdminPanel({ Button, Field, styles: s, run, busy, onClos
       {!reports.length && <Text>Nessuna segnalazione.</Text>}
       {reports.map(report => <View style={s.card} key={report.id}>
         <Text>{report.reason}</Text><Text selectable>{report.listing_id || report.reported_user_id}</Text>
+      </View>)}
+      <View style={s.card}>
+        <Text style={s.heading}>Presenze degli espositori</Text>
+        <Field label="ID profilo espositore" value={attendance.seller}
+          onChangeText={seller => setAttendance({ ...attendance, seller })} autoCapitalize="none" />
+        <Field label="Codice fiera" value={attendance.event}
+          onChangeText={event => setAttendance({ ...attendance, event })} />
+        <Field label="Data e ora della partecipazione, ISO 8601 con fuso orario" value={attendance.date}
+          onChangeText={date => setAttendance({ ...attendance, date })} />
+        <Button label="Verifica presenza" disabled={busy} onPress={() => run(async () => {
+          const time = Date.parse(attendance.date.trim());
+          if (!Number.isFinite(time) || time > Date.now() ||
+              !/(?:Z|[+-]\d{2}:\d{2})$/i.test(attendance.date.trim())) throw new Error('Data di partecipazione non valida.');
+          await result(db.rpc('confirm_exhibitor_attendance',{
+            profile_uuid:attendance.seller.trim(),event_code:attendance.event.trim(),attendance_time:new Date(time).toISOString(),
+          }));
+          setAttendanceNotice('Presenza verificata.');
+          setAttendance({ seller: '', event: '', date: '' });
+        })} />
+        {attendanceNotice ? <Text>{attendanceNotice}</Text> : null}
+      </View>
+      <Text style={s.heading}>Richieste privacy</Text>
+      {!privacy.length && <Text>Nessuna richiesta registrata.</Text>}
+      {privacy.map(request => <View style={s.card} key={request.id}>
+        <Text>{request.kind === 'deletion' ? 'Eliminazione account' : 'Esportazione dati'}</Text>
+        <Text selectable>ID profilo: {request.requester_id}</Text>
+        <Text>{new Date(request.created_at).toLocaleDateString('it-IT')}</Text>
       </View>)}
       {settings && <View style={s.card}>
         <Text style={s.heading}>Condizioni commerciali</Text>

@@ -23,3 +23,9 @@ Descrizione di lavoro per gli store: «Scopri il mercatino di Eventi e Fiere, pu
 2. Generare la locandina e il QR quando sarà stabilito l'indirizzo definitivo di installazione. Usare lo slogan, le categorie principali, il calendario e l'invito «Pubblica il tuo primo annuncio». Evitare indirizzi temporanei su materiale distribuito.
 3. Coinvolgere gli espositori in fiera e negli inviti diretti. Obiettivo operativo: 1.000 annunci reali. Per il lancio evidenziare i 90 giorni gratuiti, le quote e l'assenza di rinnovi automatici. Programmare i contenuti per canale dopo verifica di consenso e disponibilità.
 4. Misurare annunci approvati, venditori attivi, traffico per campagna, conversioni e vendite attraverso eventi reali. Pubblicare campagne a pagamento solo a collaudo concluso e con budget autorizzato.
+
+## Regole di pagamento per gli store
+
+Prima di abilitare promozioni o abbonamenti digitali a pagamento, verificare StoreKit/In-App Purchase e Google Play Billing per ciascuna app e area di distribuzione. L'eventuale ricorso a un programma alternativo nell'UE richiede requisiti e accordi specifici. Tenere il checkout del marketplace per i beni fisici e separare i prodotti digitali del listino. Impedire che i 90 giorni gratuiti generino un addebito o un rinnovo automatico, e collaudare la riconciliazione delle ricevute.
+
+[Apple App Review Guidelines](https://developer.apple.com/app-store/review/guidelines/) · [Norme sui pagamenti Google Play](https://support.google.com/googleplay/android-developer/answer/9858738)

@@ -2,7 +2,9 @@ import { execFileSync } from 'node:child_process';
 import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
 import { parseEnv } from 'node:util';
-import { randomUUID } from 'node:crypto';
+import { createHmac, randomUUID } from 'node:crypto';
+import { once } from 'node:events';
+import { createSandboxServer } from '../backend/payments/server.mjs';
 import { createClient } from '@supabase/supabase-js';
 
 const env = parseEnv(execFileSync(process.env.MARKET_SUPABASE_CLI || 'supabase', ['status','-o','env'], {
@@ -65,3 +67,52 @@ await data(seller.db.rpc('decide_offer',{ conversation_uuid:conversation,offer_u
 assert.equal((await data(buyer.db.from('offers').select('status').eq('id',offer).single())).status,'accepted');
 assert.ok((await third.db.rpc('moderate_listing',{ listing_uuid:listing.id,accepted:false })).error);
 console.log('Supabase locale: accesso, Storage privato, moderazione, preferiti, chat e offerte verificati.');
+
+await data(operator.from('commercial_settings').update({ sandbox_orders_enabled:true }).eq('singleton',true));
+const secret = 'whsec_local_fixture';
+const checkoutOrigin = 'http://localhost:3000';
+const checkout = createSandboxServer({
+  supabaseUrl:url.href, publishableKey:env.ANON_KEY || env.PUBLISHABLE_KEY,
+  serviceKey:env.SERVICE_ROLE_KEY || env.SECRET_KEY, stripeKey:'sk_test_fixture',
+  webhookSecret:secret, returnOrigin:checkoutOrigin,
+  stripeRequest:async (target, options) => {
+    assert.equal(target,'https://api.stripe.com/v1/checkout/sessions');
+    assert.equal(options.body.get('line_items[0][price_data][unit_amount]'),'1000');
+    assert.equal(options.body.get('line_items[1][price_data][unit_amount]'),'120');
+    return Response.json({ id:'cs_test_fixture', currency:'eur', livemode:false, amount_total:1120,
+      url:'https://checkout.stripe.com/c/pay/cs_test_fixture' });
+  },
+});
+try {
+  checkout.listen(0,'127.0.0.1');
+  await once(checkout,'listening');
+  const base = 'http://127.0.0.1:' + checkout.address().port;
+  const { session } = await data(buyer.db.auth.getSession());
+  const requestId = randomUUID();
+  const create = () => fetch(base+'/checkout',{
+    method:'POST',
+    headers:{ origin:checkoutOrigin,authorization:'Bearer '+session.access_token,'content-type':'application/json' },
+    body:JSON.stringify({ listingId:listing.id,offerId:offer,requestId,fulfillment:'in_person' }),
+  });
+  const first = await create();
+  assert.equal(first.status,200);
+  const started = await first.json();
+  assert.equal(started.quote.totalCents,1120);
+  assert.equal((await (await create()).json()).orderId,started.orderId);
+  const event = JSON.stringify({ id:'evt_fixture',livemode:false,type:'checkout.session.completed',data:{
+    object:{ payment_status:'paid',mode:'payment',livemode:false,currency:'eur',amount_total:1120,
+      client_reference_id:started.orderId,metadata:{ order_id:started.orderId },payment_intent:'pi_fixture' },
+  } });
+  const timestamp = Math.floor(Date.now()/1000);
+  const send = signature => fetch(base+'/webhook',{ method:'POST',headers:{ 'stripe-signature':signature },body:event });
+  assert.equal((await send('invalid')).status,400);
+  const signature = 't='+timestamp+',v1='+createHmac('sha256',secret).update(timestamp+'.'+event).digest('hex');
+  assert.equal((await send(signature)).status,200);
+  assert.equal((await send(signature)).status,200);
+  await data(buyer.db.rpc('confirm_sandbox_receipt',{ order_uuid:started.orderId }));
+  const order = await data(buyer.db.from('sandbox_orders').select('state').eq('id',started.orderId).single());
+  assert.equal(order.state,'received');
+} finally {
+  await new Promise((resolve,reject) => checkout.close(error => error ? reject(error) : resolve()));
+}
+console.log('Checkout: ordine, importi, conferma e replay verificati con un provider simulato.');

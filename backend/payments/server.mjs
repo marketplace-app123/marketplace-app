@@ -24,13 +24,13 @@ async function unwrap(query) {
 }
 
 export function createSandboxServer({
-  supabaseUrl, publishableKey, serviceKey, stripeKey, webhookSecret, returnOrigin,
+  supabaseUrl, publishableKey, serviceKey, stripeKey, webhookSecret, returnOrigin, stripeRequest = fetch,
 }) {
   if (!supabaseUrl || !publishableKey || !serviceKey || !webhookSecret?.startsWith('whsec_')) {
     throw new Error('Configurazione sandbox incompleta');
   }
   const browserOrigin = new URL(returnOrigin).origin;
-  const provider = stripeSandbox({ key: stripeKey, returnOrigin: browserOrigin });
+  const provider = stripeSandbox({ key: stripeKey, returnOrigin: browserOrigin, request: stripeRequest });
   const service = createClient(supabaseUrl, serviceKey, { auth: sessionOptions });
 
   async function record(event) {

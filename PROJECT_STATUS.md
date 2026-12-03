@@ -1,49 +1,44 @@
 # Eventi e Fiere Market
 
-## Base e isolamento
+## Ambiente e base tecnica
 
-- Base verificata: ramo `eventiefiere-market-v3`, commit `106262f0`.
-- Expo/React Native con cinque schede e migrazione iniziale PostgreSQL/Supabase.
-- Il sito ufficiale, il marketplace storico e l'endpoint WooCommerce Store pubblico hanno risposto con HTTP 200. Verifica eseguita in sola lettura.
-- Individuate chiavi WooCommerce nel codice storico. Revocare e sostituire le chiavi in WooCommerce, verificando prima quali integrazioni le usano. Il commit di rimozione non ritira le copie storiche.
-- Applicare le migrazioni esclusivamente a un progetto Supabase di sviluppo dedicato. Usare configurazioni separate per sviluppo, beta e produzione.
+- Ramo `eventiefiere-market-v3`, base `106262f0`. Lavoro isolato dal sito ufficiale, dal vecchio marketplace e dagli scenari Make esistenti.
+- Il sito ufficiale, il marketplace storico e l'endpoint WooCommerce Store pubblico hanno risposto con HTTP 200 in sola lettura. Il nuovo client usa l'endpoint Store pubblico per i riferimenti storici.
+- Expo aggiornato da SDK 51 a 58. Installazione npm con lockfile. Icona ufficiale EF estratta dal manifest web di Eventi e Fiere.
+- Credenziali WooCommerce individuate nella cronologia. I riferimenti sono stati rimossi dai sorgenti correnti. Il titolare deve revocarle e sostituirle verificando le integrazioni che le usano. Dopo la revoca, valutare con il titolare l'eventuale riscrittura coordinata della cronologia e delle copie.
 
-## Piano tecnico
+## Realizzato
 
-1. Catalogo e account. Autenticazione Supabase, profilo, ricerca paginata, preferiti, annunci, fotografie, moderazione e regole di accesso per identità e proprietà.
-2. Relazioni. Chat, offerte, blocchi, segnalazioni e recensioni vincolate a una vendita. Moderazione e amministrazione server-side con MFA e registri.
-3. Vendite protette. Comparare provider per marketplace in Italia. Validare onboarding, disponibilità fondi, rimborsi e contestazioni. Usare webhook firmati, idempotenza e ordini con importi fissati in centesimi.
-4. Spedizioni. Validare tariffe e servizi su contratti e API effettivi. Modellare locker, punto di ritiro, consegna a mano e in fiera; collaudare etichette, tracking e resi in sandbox.
-5. Promozioni. Avvio dei 90 giorni su data ufficiale, durata prorogabile, quote per espositori con presenza verificata, listino e primi 500 fondatori. Verifica acquisti digitali per gli store.
-6. IA e social. Dati del venditore modificabili, quote e controlli media. Separare i nuovi webhook Make dagli scenari in uso; integrare TikTok e YouTube dopo verifica delle autorizzazioni e dei diritti musicali.
-7. Collaudo e lancio. Build su dispositivi reali, PWA, beta, materiali store, dati analitici reali, privacy e conformità. Raccogliere annunci degli espositori prima della campagna nazionale.
+| Area | Stato |
+| --- | --- |
+| App, web e PWA | Interfaccia italiana con Home, Preferiti, Vendi, Chat, Profilo e accesso al calendario ufficiale. Catalogo paginato con filtri titolo, città, categoria e prezzo. Avvio della struttura web offline. |
+| Account | Registrazione, login e recupero via Supabase, profilo privato/professionale, vetrina e richieste di esportazione o eliminazione. Le richieste arrivano all'amministrazione, mentre l'evasione rimane operativa. |
+| Annunci | Vendo/Cerco/Lotto, foto, modifica con rientro in moderazione, ritiro e segnatura venduto, condivisione, preferiti, segnalazioni e blocco dei messaggi. |
+| Chat | Accesso limitato ai partecipanti, aggiornamento manuale, regola contro link esterni, rate limit, offerte e controfferte. |
+| Admin | TOTP obbligatorio per i privilegi, moderazione con anteprima foto, segnalazioni, prezzi, quote, data di lancio, conteggi reali e log. Registrazione manuale della partecipazione effettiva, profilo espositore verificato e idoneità calcolata sui giorni configurati. |
+| Regole promozionali | Lancio disattivato finché manca una data ufficiale, finestra iniziale di 90 giorni prorogabile, validità espositore di 30 giorni configurabile, listino e quote. Fondatore alla prima approvazione dopo il lancio, fino a 500. |
+| Checkout di prova | Ordini con riserva e importi congelati, riepilogo, ritiro a mano o in fiera, checkout Stripe di test, verifica firme, idempotenza, cronologia e conferma ricezione. Il frontend e il DB richiedono attivazione sandbox esplicita. |
+| Social | Consenso vendita per annuncio, coda SQL per canale, filtro di stato e consenso al claim, renderer H.264 1080 × 1920 con logo, foto, testo, prezzo, transizioni e musica opzionale autorizzata. |
+| Lancio e documenti | Generatore QR e locandina A4, materiali social e inviti, copy per gli store, confronto preliminare fornitori e bozze da validare. |
+| Build | Profili EAS e dispositivi iPad abilitati. Prebuild ed export JS per Android e iOS verificati. La beta ha identificativi e schema URL separati. La produzione mantiene l'identificativo Android esistente e assegna un identificativo iOS provvisorio, da verificare su App Store Connect. |
 
-## Abilitazioni esterne da verificare
+## Risultati di collaudo
 
-Progetto Supabase di sviluppo e distribuzione email, Expo/EAS, account store, sandbox pagamenti e spedizioni, scenari Make e account social. Le valutazioni GDPR, DSA, DAC7, sicurezza prodotti, recesso e fiscalità richiedono validazione professionale prima del lancio.
+- Test offline: PostgreSQL integrato per migrazioni/RLS, MFA, finestre commerciali, moderazione, chat, offerte, coda social e ordini; test Node per centesimi, idempotenza e firme.
+- CI con Supabase completo: superata verifica di accesso, Storage privato, pubblicazione dopo moderazione, preferiti, chat e offerte. I test ora includono il percorso Checkout HTTP con provider simulato.
+- Chromium: navigazione e avvio offline PWA verificati a 390 e 1280 pixel.
+- FFmpeg: video verticale H.264 1080 × 1920 verificato. Generazione QR 720 × 720 e locandina verificata con un URL di prova.
+- Audit npm produzione: tre voci moderate, ricondotte alla catena Expo/fingerprint/minimatch, senza voci elevate o critiche. Al controllo il ramo della dipendenza incluso in Expo non offriva la versione corretta proposta.
+- Docker locale: spazio esaurito durante l'estrazione delle immagini Supabase. Il collaudo con stack completo è stato svolto sul runner GitHub, senza usare il database in produzione.
+- I workflow nativi eseguono compilazione APK di prova e app iOS per simulatore. Verificare esito e artefatti nelle Actions. Il simulatore iOS non costituisce una build firmata per iPhone o iPad.
 
-## Incremento 1
+## Piano tecnico residuo
 
-- Expo aggiornato da SDK 51 a 58. Installazione npm riproducibile con lockfile. Cache Expo e dipendenze rimosse dalla versione corrente.
-- Client WooCommerce storico migrato verso l'endpoint Store pubblico. Chiavi privilegiate rimosse dai sorgenti correnti.
-- Catalogo paginato, filtri per titolo, città, categoria e prezzo, iscrizione e recupero con Supabase, profilo privato/professionale, annunci Vendo/Cerco/Lotto, invio in moderazione, foto, modifica, ritiro e segnatura venduto. Preferiti, chat con aggiornamento manuale, blocco e segnalazione annunci.
-- SQL e interfaccia amministrativa per TOTP, moderazione, segnalazioni, prezzi, quote, data di lancio, conteggi reali e log. Registrazione del fondatore alla prima approvazione dopo il lancio, fino a 500. Il calcolo dell'idoneità espositore usa presenze già verificate e registrate.
-- Test PostgreSQL integrato per isolamento tra utenti e AAL2. Export PWA e JavaScript per Android e iOS. I bundle JavaScript non costituiscono build firmate.
+1. **Staging e autenticazione.** Configurare il progetto remoto isolato, email e redirect. Provare recupero password, TOTP e caricamento da dispositivi reali. Completare telefono, antifrode, moderazione immagini, revisione segnalazioni, sospensioni, backup/ripristino, monitoraggio, richieste privacy e cancellazione account.
+2. **Commercio.** Collaudare con account Stripe di test e confrontare condizioni con Mangopay. Completare identità/payout venditore, rimborsi parziali, scadenze, chargeback, controversie, recensioni legate agli ordini e riconciliazione. Stabilire regole contrattuali prima di qualsiasi pagamento in produzione.
+3. **Spedizioni.** Confrontare preventivi e API di Sendcloud, ShippyPro e Packlink PRO. Collegare tariffe, locker, etichette, tracking, danni e resi in un ambiente di prova. Confermare i corrieri disponibili con contratti e tratte reali.
+4. **Crescita e qualità annunci.** Distanza/geolocalizzazione, sottocategorie, offerte lampo, push, IA per redazione facoltativa, rilevamento duplicati e sospetti, limiti di costo. Integrare calendario/locandine tramite feed e mantenere il sito come riferimento delle prenotazioni.
+5. **Servizi digitali e social.** Applicare quote di lancio ed espositori al consumo, avviare acquisti opzionali con regole degli store, gestire abbonamenti. Collegare scenari Make separati, API ufficiali, piano editoriale e misurazione reale di visite, ricavi e conversioni.
+6. **Beta e lancio.** Configurare credenziali EAS, Play Console e App Store Connect. Collaudo su Android, iPhone e iPad, screenshot store, pagina d'installazione stabile, QR definitivo, materiali e coinvolgimento degli espositori. Confermare con professionisti GDPR, DSA, DAC7, sicurezza prodotti, recesso, fiscalità e condizioni del marketplace.
 
-## Lavoro ancora aperto
-
-- Verificare autenticazione, redirect, Storage e pannello con un ambiente Supabase effettivo. Applicare controlli contenuti a foto e annunci, gestione reclami e amministrazione completa. Restano geolocalizzazione, sottocategorie gestibili, push, verifica telefono, vetrine, recensioni, ordini e sincronizzazione eventi.
-- Le impostazioni commerciali sono persistite e modificabili. Erogazione delle promozioni, addebiti, abbonamenti, quote consumabili e pagamenti degli store sono da integrare.
-- Preventivare e collaudare pagamenti e spedizioni. Nessun movimento di denaro è attivo.
-- IA, automazioni di pubblicazione, video promozionali, collegamenti Make, statistiche visite/conversioni/ricavi, procedure privacy, materiali di lancio, test fisici e pubblicazione sugli store sono ancora aperti.
-
-## Incremento 2
-
-- Chat con offerte, controfferte, accettazione, rifiuto e ritiro. Autorizzazioni e concorrenza protette tramite RLS, blocco delle righe e unicità dell'offerta aperta.
-- Vetrine venditore, link condivisibili, segnalazione del venditore, richieste privacy e consenso esplicito alla promozione social.
-- Coda SQL per canale, con controllo dello stato e del consenso al momento del claim. Renderer verticale FFmpeg collaudato con video MP4 H.264 da 1080 × 1920. Programmazione editoriale e pubblicazione esterna da integrare.
-- Ordini di prova con blocco dell'articolo, preventivo, ritiro a mano o in fiera, checkout Stripe di test, verifica firme, idempotenza, ricezione e registrazione di alcuni eventi di rimborso o contestazione. DB e provider simulato verificati. Servizio di prova e pagamenti disabilitati nella preview. Rilascio fondi, spedizioni, storico utente e connessione a Stripe effettiva restano aperti.
-- Icona ufficiale EF recuperata dal manifest web di Eventi e Fiere. Beta isolata con propri identificativi e schema URL. Il nuovo identificativo iOS di produzione è provvisorio fino al controllo su App Store Connect. Android di produzione mantiene l'identificativo esistente.
-- Verificati in Chromium navigazione e avvio offline della PWA a 390 e 1280 pixel. L'audit npm di produzione segnala tre voci moderate, ricondotte alla catena Expo/fingerprint/minimatch, senza voci elevate o critiche. Il ramo del pacchetto incluso in Expo non ha disponibile la versione corretta proposta.
-- Tentato avvio dello stack Supabase completo in Docker. Il daemon ha esaurito lo spazio durante la registrazione delle immagini. I test SQL usano PostgreSQL integrato con schemi Auth/Storage simulati. Verifiche API Auth, Storage, OTP e flussi Stripe devono essere ripetute con servizi effettivi.
-- Schede fornitori, bozza per la revisione legale e piano di lancio in `docs/`. QR definitivo, locandine di distribuzione e screenshot store richiedono un indirizzo stabile e build beta.
+Vedi [README.md](README.md), [integrazioni](docs/INTEGRAZIONI.md), [privacy e store](docs/PRIVACY_E_LANCIO.md) e [campagna di lancio](docs/CAMPAGNA.md).

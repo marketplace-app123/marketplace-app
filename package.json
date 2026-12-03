@@ -36,6 +36,7 @@
   },
   "devDependencies": {
     "@electric-sql/pglite": "^0.6.1",
+    "qrcode": "^1.5.4",
     "sharp": "^0.35.6"
   }
 }

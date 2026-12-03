@@ -5,6 +5,7 @@ import * as ExpoLinking from 'expo-linking';
 import * as ImagePicker from 'expo-image-picker';
 import AdminPanel from './src/AdminPanel';
 import Offers from './src/Offers';
+import SandboxOrders from './src/SandboxOrders';
 import SandboxCheckout, { sandboxCheckoutAvailable } from './src/SandboxCheckout';
 import { db, result } from './src/supabase';
 import { categories, listingInput, parsePrice } from './src/market-rules.mjs';
@@ -212,17 +213,18 @@ function Marketplace() {
   }
 
   async function loadConversations() {
-    setConversations(await result(db.from('conversations').select('id,buyer_id,seller_id,listings(title,kind)')
+    setConversations(await result(db.from('conversations').select('id,buyer_id,seller_id,listing_id,listings(title,kind)')
       .order('id').limit(100)));
   }
 
   function go(next) {
+    if (busy) return;
     setDetail(null);
     setStorefront(null);
     setConversation(null);
     setNotice('');
     setTab(next);
-    if (!profile || busy) return;
+    if (!profile) return;
     if (next === 'Profilo') run(loadOwn);
     if (next === 'Preferiti') run(loadFavorites);
     if (next === 'Chat') run(loadConversations);
@@ -236,12 +238,13 @@ function Marketplace() {
   }
 
   async function openStorefront(id) {
-    const [seller, listings] = await Promise.all([
+    const [seller, listings, verified] = await Promise.all([
       result(db.from('profiles').select('display_name,seller_type').eq('id', id).single()),
       result(db.from('listings').select('*').eq('seller_id', id).eq('status', 'active')
         .order('created_at', { ascending: false }).limit(50)),
+      result(db.rpc('is_verified_exhibitor', { profile_uuid: id })),
     ]);
-    setStorefront({ seller, listings });
+    setStorefront({ seller, listings, verified });
     setDetail(null);
   }
 
@@ -259,11 +262,11 @@ function Marketplace() {
     } else await Share.share({ title: item.title, message: item.title + ' ' + url.href });
   }
 
-  async function openConversation(id, recipient, kind) {
+  async function openConversation(id, recipient, kind, listing, buyer) {
     const data = await result(db.from('messages').select('*').eq('conversation_id', id)
       .order('created_at', { ascending: false }).order('id', { ascending: false }).limit(100));
     setMessages(data.reverse());
-    setConversation({ id, recipient, kind });
+    setConversation({ id, recipient, kind, listing, buyer });
   }
 
   async function submitAccount() {
@@ -391,7 +394,7 @@ function Marketplace() {
           {detail.seller_id !== user && <>
             <Button disabled={busy} label="Scrivi al venditore" onPress={() => run(async () => {
               const id = await result(db.rpc('start_conversation', { listing_uuid: detail.id }));
-              await openConversation(id, detail.seller_id, detail.kind);
+              await openConversation(id, detail.seller_id, detail.kind, detail.id, user);
               setDetail(null);
               setTab('Chat');
             })} />
@@ -431,6 +434,7 @@ function Marketplace() {
         <Button quiet label="Torna al catalogo" onPress={() => go('Home')} />
         <Text style={s.hero}>{storefront.seller.display_name}</Text>
         <Text>{storefront.seller.seller_type === 'professional' ? 'Venditore professionale' : 'Venditore privato'}</Text>
+        {storefront.verified && <Text style={s.label}>Espositore verificato Eventi e Fiere</Text>}
         {storefront.listings.map(item => <Listing key={item.id} item={item} onOpen={() => openListing(item)} />)}
       </> : tab === 'Home' ? <>
         <View style={s.heroPanel}><Text style={s.hero}>Il mercatino che non chiude mai.</Text>
@@ -487,9 +491,9 @@ function Marketplace() {
         {!profile ? requireProfile() : conversation ? <>
           <Button quiet label="Tutte le conversazioni" onPress={() => go('Chat')} />
           <Button quiet label="Aggiorna messaggi" disabled={busy}
-            onPress={() => run(() => openConversation(conversation.id, conversation.recipient, conversation.kind))} />
+            onPress={() => run(() => openConversation(conversation.id, conversation.recipient, conversation.kind, conversation.listing, conversation.buyer))} />
           {conversation.kind && conversation.kind !== 'wanted' && <Offers key={conversation.id} conversation={conversation}
-            user={user} Button={Button} Field={Field} styles={s} run={run} busy={busy} />}
+            user={user} Button={Button} Field={Field} Choices={Choices} styles={s} run={run} busy={busy} />}
           {messages.map(item => <View key={item.id} style={s.card}>
             <Text style={s.meta}>{item.sender_id === user ? 'Tu' : 'Interlocutore'}</Text>
             <Text>{item.body}</Text>
@@ -498,11 +502,11 @@ function Marketplace() {
           <Button disabled={busy || !message.trim()} label="Invia" onPress={() => run(async () => {
             await result(db.rpc('send_message', { conversation_uuid: conversation.id, message_body: message }));
             setMessage('');
-            await openConversation(conversation.id, conversation.recipient, conversation.kind);
+            await openConversation(conversation.id, conversation.recipient, conversation.kind, conversation.listing, conversation.buyer);
           })} />
         </> : conversations.length ? conversations.map(item => <Button quiet key={item.id}
           label={item.listings?.title || 'Conversazione'} disabled={busy}
-          onPress={() => run(() => openConversation(item.id, item.buyer_id === user ? item.seller_id : item.buyer_id, item.listings?.kind))} />)
+          onPress={() => run(() => openConversation(item.id, item.buyer_id === user ? item.seller_id : item.buyer_id, item.listings?.kind, item.listing_id, item.buyer_id))} />)
           : <Text>Apri un annuncio per contattare il venditore.</Text>}
       </> : <>
         <Text style={s.hero}>Profilo</Text>
@@ -518,6 +522,7 @@ function Marketplace() {
           <View style={s.card}>
             {founder && <Text style={s.heading}>Venditore Fondatore · {founder}</Text>}
             {canAdmin && <Button quiet disabled={busy} label="Amministrazione" onPress={() => setAdminOpen(true)} />}
+            <Text selectable style={s.meta}>ID profilo: {user}</Text>
             <Field label="Nome pubblico" value={displayName} onChangeText={setDisplayName} maxLength={80} />
             <Choices values={{ private: 'Privato', professional: 'Professionale' }} value={sellerType} onChange={setSellerType} />
             <Button disabled={busy} label="Salva profilo" onPress={() => run(saveProfile)} />
@@ -545,6 +550,7 @@ function Marketplace() {
                 </View>
               </>}
             </View>
+            {sandboxCheckoutAvailable && <SandboxOrders user={user} Button={Button} styles={s} run={run} busy={busy} />}
             <Text style={s.heading}>I tuoi annunci</Text>
             <Button quiet label="Aggiorna i tuoi annunci" disabled={busy} onPress={() => run(loadOwn)} />
             {own.map(item => <View style={s.card} key={item.id}>

@@ -1,6 +1,7 @@
 import React, { useEffect, useState } from 'react';
 import { Text, View } from 'react-native';
 import { db, result } from './supabase';
+import SandboxCheckout, { sandboxCheckoutAvailable } from './SandboxCheckout';
 import { parsePrice } from './market-rules.mjs';
 
 const eur = new Intl.NumberFormat('it-IT', { style: 'currency', currency: 'EUR' });
@@ -8,7 +9,7 @@ const statusLabels = {
   open: 'In attesa', countered: 'Controfferta inviata', accepted: 'Accettata', declined: 'Rifiutata', withdrawn: 'Ritirata',
 };
 
-export default function Offers({ conversation, user, Button, Field, styles: s, run, busy }) {
+export default function Offers({ conversation, user, Button, Field, Choices, styles: s, run, busy }) {
   const [offers, setOffers] = useState([]);
   const [ready, setReady] = useState(false);
   const [price, setPrice] = useState('');
@@ -26,6 +27,7 @@ export default function Offers({ conversation, user, Button, Field, styles: s, r
   }, [conversation.id]);
   const open = offers.find(offer => offer.status === 'open');
   const incoming = open && open.proposed_by !== user;
+  const accepted = offers.find(offer => offer.status === 'accepted');
   async function decide(decision) {
     await result(db.rpc('decide_offer', {
       conversation_uuid: conversation.id, offer_uuid: open.id, decision,
@@ -57,5 +59,8 @@ export default function Offers({ conversation, user, Button, Field, styles: s, r
         <Button quiet label="Rifiuta offerta" disabled={busy} onPress={() => run(() => decide('declined'))} />
       </> : <Button quiet label="Ritira offerta" disabled={busy} onPress={() => run(() => decide('withdrawn'))} />}
     </View>}
+    {sandboxCheckoutAvailable && accepted && conversation.buyer === user && <SandboxCheckout
+      key={accepted.id} listing={conversation.listing} offer={accepted}
+      Button={Button} Choices={Choices} styles={s} run={run} busy={busy} />}
   </View>;
 }
