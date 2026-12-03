@@ -1,6 +1,8 @@
 import { execFileSync } from 'node:child_process';
 import assert from 'node:assert/strict';
-import { readFile } from 'node:fs/promises';
+import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import { parseEnv } from 'node:util';
 import { createHmac, randomUUID } from 'node:crypto';
 import { once } from 'node:events';
@@ -310,6 +312,34 @@ try {
   await new Promise((resolve,reject) => checkout.close(error => error ? reject(error) : resolve()));
 }
 console.log('Checkout: ordine, importi, conferma e replay verificati con un provider simulato.');
+
+if (process.env.MARKET_BACKUP_RESTORE_CHECK === 'true') {
+  const directory = await mkdtemp(join(tmpdir(), 'market-storage-backup-'));
+  const backupPath = join(directory, 'fixture.png');
+  const bucketName = 'restore-check-' + randomUUID();
+  const source = await data(storage(operator).download(path));
+  let bucketCreated = false;
+  try {
+    await writeFile(backupPath, Buffer.from(await source.arrayBuffer()), { mode: 0o600 });
+    await data(operator.storage.createBucket(bucketName, { public: false }));
+    bucketCreated = true;
+    const target = operator.storage.from(bucketName);
+    await data(target.upload(path, await readFile(backupPath), { contentType: source.type }));
+    const restored = await data(target.download(path));
+    assert.deepEqual(Buffer.from(await restored.arrayBuffer()), bytes);
+    assert.ok((await anonymous.storage.from(bucketName).download(path)).error);
+    console.log('Storage: foto ripristinata da backup, contenuto identico e accesso anonimo negato.');
+  } finally {
+    try {
+      if (bucketCreated) {
+        await data(operator.storage.from(bucketName).remove([path]));
+        await data(operator.storage.deleteBucket(bucketName));
+      }
+    } finally {
+      await rm(directory, { recursive: true, force: true });
+    }
+  }
+}
 
 if (stripeKey && process.env.MARKET_PLAYWRIGHT_MODULE) {
   const { verifyStripePayment } = await import('./verify-stripe-payment.mjs');
