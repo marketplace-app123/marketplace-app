@@ -28,6 +28,17 @@ jobs:
         with:
           name: marketplace-web
           path: dist/
+      - name: Verify the Stripe return pages in Chromium
+        env:
+          EXPO_PUBLIC_SUPABASE_URL: http://127.0.0.1:39122
+          EXPO_PUBLIC_SUPABASE_PUBLISHABLE_KEY: fixture
+          EXPO_PUBLIC_SANDBOX_CHECKOUT_URL: http://127.0.0.1:39122/checkout
+        run: |
+          npm install --prefix "$RUNNER_TEMP/market-browser" playwright@1.58.2
+          "$RUNNER_TEMP/market-browser/node_modules/.bin/playwright" install --with-deps chromium
+          npx expo export --platform web --output-dir dist-return-test
+          MARKET_PLAYWRIGHT_MODULE="$RUNNER_TEMP/market-browser/node_modules/playwright/index.mjs" \
+            node scripts/check-market-web-return.mjs dist-return-test
   supabase:
     runs-on: ubuntu-24.04
     steps:
