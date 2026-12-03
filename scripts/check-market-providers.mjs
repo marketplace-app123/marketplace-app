@@ -31,7 +31,8 @@ async function checkSendcloud() {
   return rates.length + ' tariffe EUR per la tratta di prova';
 }
 
-const checks = [['Stripe', checkStripe], ['Sendcloud', checkSendcloud]];
+const checks = [['Stripe', checkStripe], ['Sendcloud', checkSendcloud]]
+  .filter(([name]) => process.argv[2] !== '--stripe-only' || name === 'Stripe');
 const results = await Promise.allSettled(checks.map(([, check]) => check()));
 for (const [index, outcome] of results.entries()) {
   const [name] = checks[index];
