@@ -66,3 +66,5 @@ Per attivare le rotte sulla stessa istanza Node del checkout sandbox, impostare 
 - Entrambe le risposte restituiscono i risultati in `data`. Per il collaudo è previsto un limite di 30 richieste verificate al minuto per processo, condiviso tra le due rotte.
 
 Le rotte restituiscono informazioni. L'acquisto o la generazione di etichette richiedono un flusso distinto. Prima di aggiungere il costo al checkout serve registrare il preventivo lato server, associarlo al pacco e all'acquirente e verificarne la scadenza.
+
+Per mostrare il riquadro di stima negli annunci della build di collaudo, impostare `EXPO_PUBLIC_SANDBOX_SHIPPING_ENABLED=true` insieme a `EXPO_PUBLIC_SANDBOX_CHECKOUT_URL`. La stima nell’app supporta un pacco alla volta. Il checkout continua a gestire separatamente il ritiro a mano e a Tucano Fiere.

@@ -32,7 +32,7 @@
 ## Antifrode e preventivi di spedizione
 
 - La migrazione 016 estende il filtro lato server della chat a comuni domini senza protocollo, indirizzi email e IPv4. Gestisce anche alcune varianti Unicode del punto. Il controllo limita i rimandi a pagamenti esterni e conserva i normali importi decimali.
-- L'adattatore Sendcloud scarta le tariffe senza codice e quelle riservate ai punti di ritiro quando si richiede la consegna a domicilio. I test usano risposte simulate. Il backend di collaudo espone preventivi e punti di ritiro agli utenti con email confermata, con attivazione esplicita e limite per istanza. Restano da verificare le tariffe del proprio account e da completare interfaccia, etichette, checkout con spedizione e resi.
+- L'adattatore Sendcloud scarta le tariffe senza codice e quelle riservate ai punti di ritiro quando si richiede la consegna a domicilio. I test usano risposte simulate. Il backend di collaudo espone preventivi e punti di ritiro agli utenti con email confermata, con attivazione esplicita e limite per istanza. La build di prova può mostrare negli annunci una stima per un pacco, a domicilio o presso un punto di ritiro, tramite attivazione esplicita. Restano da verificare interfaccia e tariffe con credenziali autorizzate e da completare etichette, checkout con spedizione e resi.
 
 ## Risultati di collaudo
 
