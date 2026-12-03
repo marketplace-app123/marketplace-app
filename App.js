@@ -92,6 +92,7 @@ function Marketplace() {
   const [displayName, setDisplayName] = useState('');
   const [sellerType, setSellerType] = useState('private');
   const [notice, setNotice] = useState('');
+  const [paymentNotice, setPaymentNotice] = useState('');
   const [busy, setBusy] = useState(false);
   const [filters, setFilters] = useState(emptyFilters);
   const [applied, setApplied] = useState(emptyFilters);
@@ -155,7 +156,7 @@ function Marketplace() {
       if (payment === 'return' || payment === 'cancel') {
         setReturnedFromCheckout(payment === 'return');
         setTab('Profilo');
-        setNotice(payment === 'return'
+        setPaymentNotice(payment === 'return'
           ? 'Se hai completato il pagamento, lo stato dell’ordine si aggiorna dopo la conferma di Stripe.'
           : 'Se hai annullato il pagamento, puoi controllare lo stato nei tuoi ordini.');
         current.searchParams.delete('payment');
@@ -184,7 +185,6 @@ function Marketplace() {
     setSocialConsent(false);
     setPickedFairDays([]);
     setFairPickup(false);
-    setPrivacyConfirm(false);
     if (!user) return;
     let active = true;
     result(db.from('profiles').select('*').eq('id', user).maybeSingle()).then(data => {
@@ -259,6 +259,7 @@ function Marketplace() {
     setConversation(null);
     setNotice('');
     setTab(next);
+    if (next !== 'Profilo') setPaymentNotice('');
     setCalendarOpen(false);
     if (!profile) return;
     if (next === 'Profilo') run(loadOwn);
@@ -421,6 +422,7 @@ function Marketplace() {
     </View></View>
     <ScrollView keyboardShouldPersistTaps="handled" contentContainerStyle={s.body}>
       {notice ? <Text accessibilityLiveRegion="polite" style={s.notice}>{notice}</Text> : null}
+      {tab === 'Profilo' && paymentNotice ? <Text accessibilityLiveRegion="polite" style={s.notice}>{paymentNotice}</Text> : null}
       {!db && <Text style={s.notice}>Ambiente di sviluppo. Per attivare account e annunci, configura Supabase.</Text>}
       {calendarOpen ? <FairCalendar Button={Button} styles={s} onOpen={() => link(website + '/#eventi')} /> :
         tab === 'Profilo' && adminOpen && canAdmin ? <AdminPanel Button={Button} Field={Field} styles={s}
