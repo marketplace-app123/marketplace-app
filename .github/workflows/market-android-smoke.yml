@@ -33,8 +33,14 @@ jobs:
         run: |
           set -euo pipefail
           image='system-images;android-35;google_apis;x86_64'
-          sdkmanager platform-tools emulator "$image"
-          printf 'no\n' | avdmanager create avd --name evf_ci --package "$image"
+          tools="$ANDROID_HOME/cmdline-tools/latest/bin"
+          if [ ! -x "$tools/sdkmanager" ]; then
+            manager="$(find "$ANDROID_HOME/cmdline-tools" -type f -name sdkmanager -print -quit)"
+            test -n "$manager"
+            tools="$(dirname "$manager")"
+          fi
+          "$tools/sdkmanager" platform-tools emulator "$image"
+          printf 'no\n' | "$tools/avdmanager" create avd --name evf_ci --package "$image"
           "$ANDROID_HOME/emulator/emulator" -avd evf_ci -no-window -no-audio -no-snapshot \
             -no-boot-anim -gpu swiftshader_indirect > "$RUNNER_TEMP/market-emulator.log" 2>&1 &
           timeout 120 adb wait-for-device
