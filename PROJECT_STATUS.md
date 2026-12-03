@@ -77,9 +77,9 @@
 
 | Verifica | Esito e dipendenze |
 | --- | --- |
-| Ritorno Stripe sul web | Chromium ha verificato apertura del profilo dopo pagamento o annullamento e passaggio da ordine in attesa a pagato con conferma simulata. Per il collaudo distribuito servono un progetto Supabase isolato, un backend HTTPS con webhook sandbox e una build beta collegata a entrambi. |
+| Ritorno Stripe sul web | Chromium ha verificato apertura del profilo dopo pagamento o annullamento e passaggio da ordine in attesa a pagato con conferma simulata. [Validazione GitHub riuscita](https://github.com/marketplace-app123/marketplace-app/actions/runs/47169926656). Per il collaudo distribuito servono un progetto Supabase isolato, un backend HTTPS con webhook sandbox e una build beta collegata a entrambi. |
 | Spedizione | I test verificano preventivi simulati, importo registrato al checkout e rifiuto dei preventivi per annunci non visibili all’acquirente. Tariffe, punti di ritiro e tracking del corriere richiedono credenziali Sendcloud di prova. |
-| Installazione | Una versione Android precedente si è avviata su emulatore. Gli APK della CI sono artefatti temporanei. La build aggiornata, il simulatore iOS e le prove su telefoni e tablet restano da verificare. |
+| Installazione | Una versione Android precedente si è avviata su emulatore. Gli APK della CI sono artefatti temporanei. La CI ha compilato e avviato una revisione precedente sui simulatori iPhone e iPad. La build aggiornata e le prove su dispositivi fisici restano da verificare. [Build per simulatori](https://github.com/marketplace-app123/marketplace-app/actions/runs/47165442309). |
 | Pubblicazione | Servono autorizzazioni degli store, verifica legale e collaudo dei servizi esterni. Make è previsto dopo gli altri collegamenti. |
 
 ## Piano tecnico residuo
