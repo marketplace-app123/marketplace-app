@@ -7,6 +7,7 @@ const origin = 'http://127.0.0.1:39122';
 
 try {
   const page = await browser.newPage({ serviceWorkers: 'block' });
+  page.setDefaultTimeout(5000);
   const buyerId = '00000000-0000-0000-0000-000000000001';
   const user = { id: buyerId, email: 'buyer@example.test', aud: 'authenticated' };
   let orderState = 'reserved';
@@ -31,6 +32,16 @@ try {
         pickup_fair_id: originalCheckout.pickupFairId, pickup_day: originalCheckout.pickupDay,
       }] });
     }
+    if (url.pathname === '/rest/v1/listings') return route.fulfill({ json: [{
+      id: originalCheckout.listingId, seller_id: 'test-seller', title: 'Annuncio spedizione', kind: 'sale', price_cents: 100,
+    }] });
+    if (url.pathname === '/shipping/pickup-points') return route.fulfill({ json: { data: [
+      { id: '123', name: 'Punto Uno' }, { id: '456', name: 'Punto Due' },
+    ] } });
+    if (url.pathname === '/shipping/quotes') return route.fulfill({ json: { data: [
+      { quoteId: 'test-quote', name: 'Corriere di prova', cents: 650 },
+    ] } });
+    if (url.pathname.startsWith('/storage/v1/')) return route.fulfill({ json: [] });
     if (url.pathname.startsWith('/rest/v1/')) return route.fulfill({ json: [] });
     const asset = url.pathname === '/' ? '/index.html' : url.pathname;
     return route.fulfill({ path: directory + asset });
@@ -69,6 +80,31 @@ try {
   await page.getByText('Pagato in sandbox', { exact: false }).waitFor({ timeout: 10000 });
   if (errors.length) throw new Error(errors.join('\n'));
   console.log('Aggiornamento automatico dopo conferma del pagamento verificato');
+  await page.getByRole('tab', {name:'Home'}).click();
+  await page.getByRole('button', {name:/Annuncio spedizione/}).click();
+  await page.getByRole('button', {name:'Spedizione', exact:true}).click();
+  const cap = page.getByLabel('CAP di destinazione');
+  const prepare = page.getByRole('button', {name:'Prepara riepilogo di prova'});
+  const estimate = page.getByRole('button', {name:'Calcola stima'});
+  await cap.fill('00144');
+  const homeQuote = page.waitForRequest(origin + '/shipping/quotes', {timeout: 5000});
+  await estimate.click();
+  assert.deepEqual((await homeQuote).postDataJSON(), {listingId:originalCheckout.listingId, delivery:'home', toPostalCode:'00144'});
+  await page.getByRole('button', {name:/Scegli Corriere di prova/}).click();
+  assert.equal(await prepare.isEnabled(),true);
+  await cap.fill('00145');
+  assert.equal(await prepare.isEnabled(),false);
+  await page.getByRole('button', {name:'Punto di ritiro',exact:true}).click();
+  await page.getByRole('button', {name:'Cerca punti di ritiro'}).click();
+  await page.getByRole('button', {name:'Punto Uno'}).click();
+  const pickupQuote = page.waitForRequest(origin + '/shipping/quotes', {timeout: 5000});
+  await estimate.click();
+  assert.deepEqual((await pickupQuote).postDataJSON(), {listingId:originalCheckout.listingId, delivery:'pickup', toPostalCode:'00145', servicePointId:'123'});
+  await page.getByRole('button', {name:/Scegli Corriere di prova/}).click();
+  assert.equal(await prepare.isEnabled(),true);
+  await page.getByRole('button', {name:'Punto Due'}).click();
+  assert.equal(await prepare.isEnabled(),false);
+  console.log('Preventivi ricalcolati dopo modifica di CAP o punto di ritiro');
 } finally {
   await browser.close();
 }

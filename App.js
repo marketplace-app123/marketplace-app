@@ -465,7 +465,6 @@ function Marketplace() {
             })} />
           {sandboxCheckoutAvailable && detail.seller_id !== user && detail.kind !== 'wanted' && detail.price_cents > 0 &&
             <SandboxCheckout key={detail.id} listing={detail.id} Button={Button} Choices={Choices} Field={Field} styles={s} run={run} busy={busy} />}
-              styles={s} run={run} busy={busy} />}
           <Field label="Motivo della segnalazione" value={report} onChangeText={setReport} maxLength={500} />
           {detail.seller_id !== user && <Button quiet disabled={busy || report.trim().length < 5} label="Segnala venditore"
             onPress={() => run(async () => {
