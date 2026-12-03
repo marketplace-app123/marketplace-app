@@ -45,7 +45,7 @@
 
 - Per gli ordini sandbox pagati con spedizione, il venditore può registrare un codice di tracciamento di prova. L’acquirente lo vede nel proprio ordine. La migrazione 020 verifica il ruolo del venditore, lo stato dell’ordine e il formato del codice. Il tracking automatico del corriere resta da integrare.
 
-- La build di prova consente al venditore di salvare CAP di partenza, peso e dimensioni del pacco dal proprio annuncio. La migrazione 021 convalida i dati e riserva lettura e modifica al venditore, oltre alla lettura di servizio. Resta da usare questi dati come fonte del preventivo al checkout.
+- La build di prova consente al venditore di salvare CAP di partenza, peso e dimensioni del pacco dal proprio annuncio. La migrazione 021 convalida i dati e riserva lettura e modifica al venditore, oltre alla lettura di servizio. Dalla migrazione 022 il checkout usa questi dati per il preventivo e rifiuta i preventivi precedenti a una modifica del pacco. I test HTTP verificano che i dati inviati dall’acquirente non sovrascrivano la scheda del venditore.
 
 ## Risultati di collaudo
 

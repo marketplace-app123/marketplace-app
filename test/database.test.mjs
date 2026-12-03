@@ -194,10 +194,13 @@ test('migrations enforce ownership, moderation, chat visibility, blocking and pr
     await pg.exec('reset role');
     await pg.query(`insert into public.listings(id,seller_id,title,description,price_cents,category,city,status)
       values ($1,$2,'Sedia','Descrizione',1000,'Casa','Roma','active')`, [shipListing,seller]);
+    await actAs(seller);
+    await pg.query(savePackage,[shipListing]);
+    await pg.exec('reset role');
     await pg.query(`insert into public.sandbox_shipping_quotes
-      (id,buyer_id,listing_id,listing_updated_at,shipping_cents,service_code,delivery,origin_postal_code,destination_postal_code,packages,expires_at)
-      select $1,$2,id,updated_at,650,'fixture','home','27050','00144','[{}]',now()-interval '1 minute'
-      from public.listings where id=$3`, [shipQuote,buyer,shipListing]);
+      (id,buyer_id,listing_id,listing_updated_at,shipping_cents,service_code,delivery,origin_postal_code,destination_postal_code,packages,expires_at,package_revision)
+      select $1,$2,id,updated_at,650,'fixture','home','27050','00144','[{}]',now()-interval '1 minute',parcel.revision
+      from public.listings item join public.sandbox_listing_packages parcel on parcel.listing_id=item.id where item.id=$3`, [shipQuote,buyer,shipListing]);
     await actAs(buyer);
     await assert.rejects(pg.query(ship, [shipListing,shipRequest,shipQuote]), /scaduto/);
     await assert.rejects(pg.query('select * from public.sandbox_shipping_quotes'), /permission denied/);
@@ -206,6 +209,13 @@ test('migrations enforce ownership, moderation, chat visibility, blocking and pr
     await assert.rejects(pg.query(ship, [shipListing,shipRequest,shipQuote]), /non disponibile/);
     await actAs(buyer);
     await assert.rejects(pg.query(ship, [listing,shipRequest,shipQuote]), /non disponibile/);
+    await actAs(seller);
+    await pg.query("select public.save_sandbox_listing_package($1,'27050',600,20,10,5)",[shipListing]);
+    await actAs(buyer);
+    await assert.rejects(pg.query(ship, [shipListing,shipRequest,shipQuote]), /pacco è cambiato/);
+    await pg.exec('reset role');
+    await pg.query('update public.sandbox_shipping_quotes q set package_revision=p.revision from public.sandbox_listing_packages p where q.listing_id=p.listing_id and q.id=$1',[shipQuote]);
+    await actAs(buyer);
     const shipped = (await pg.query(ship, [shipListing,shipRequest,shipQuote])).rows[0];
     assert.equal(shipped.total_cents,1770);
     assert.equal(shipped.fulfillment,'shipping');

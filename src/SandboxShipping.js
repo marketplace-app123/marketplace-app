@@ -7,13 +7,6 @@ export const sandboxShippingAvailable = Boolean(endpoint) &&
   process.env.EXPO_PUBLIC_SANDBOX_SHIPPING_ENABLED === 'true';
 
 const euro = new Intl.NumberFormat('it-IT', { style: 'currency', currency: 'EUR' });
-const packageFields = {
-  weightGrams: 'Peso (g)',
-  lengthCm: 'Lunghezza (cm)',
-  widthCm: 'Larghezza (cm)',
-  heightCm: 'Altezza (cm)',
-};
-
 async function request(path, payload) {
   const { session } = await result(db.auth.getSession());
   if (!session) throw new Error('Accedi per continuare.');
@@ -31,30 +24,15 @@ async function request(path, payload) {
 
 export default function SandboxShipping({ Button, Choices, Field, styles: s, run, busy, listing, onQuote }) {
   const [delivery, setDelivery] = useState('home');
-  const [fields, setFields] = useState({});
+  const [postal, setPostal] = useState('');
   const [points, setPoints] = useState(null);
   const [pointId, setPointId] = useState('');
   const [quotes, setQuotes] = useState(null);
-  const postalValid = /^\d{5}$/.test(fields.toPostalCode ?? '');
-  const originValid = /^\d{5}$/.test(fields.fromPostalCode ?? '');
-  const packageValid = Object.keys(packageFields).every(key => {
-    const value = fields[key] ?? '';
-    return /^\d+$/.test(value) && Number(value) > 0 && Number(value) <= (key === 'weightGrams' ? 50000 : 250);
-  });
-
-  function changeField(key, value) {
-    setFields(current => ({ ...current, [key]: value }));
-    setQuotes(null);
-    onQuote(null);
-    if (key === 'toPostalCode') {
-      setPoints(null);
-      setPointId('');
-    }
-  }
+  const postalValid = /^\d{5}$/.test(postal);
 
   return <View style={s.card}>
     <Text style={s.heading}>Stima di spedizione</Text>
-    <Text>Inserisci CAP e misure del pacco per consultare i costi in ambiente di prova.</Text>
+    <Text>Inserisci il CAP di destinazione. La stima usa il pacco indicato dal venditore.</Text>
     <Choices values={{ home: 'Consegna a domicilio', pickup: 'Punto di ritiro' }} value={delivery}
       onChange={value => {
         if (busy) return;
@@ -62,17 +40,21 @@ export default function SandboxShipping({ Button, Choices, Field, styles: s, run
         setQuotes(null);
         onQuote(null);
       }} />
-    {[['fromPostalCode', 'CAP di partenza'], ['toPostalCode', 'CAP di destinazione'],
-      ...Object.entries(packageFields)].map(([key, label]) => <Field key={key} label={label}
-      keyboardType="number-pad" value={fields[key] ?? ''} maxLength={5} editable={!busy}
-      onChangeText={value => changeField(key, value)} />)}
+    <Field label="CAP di destinazione" value={postal} maxLength={5} keyboardType="number-pad" editable={!busy}
+      onChangeText={value => {
+        setPostal(value);
+        setQuotes(null);
+        onQuote(null);
+        setPoints(null);
+        setPointId('');
+      }} />
     {delivery === 'pickup' && <>
       <Button quiet label="Cerca punti di ritiro" disabled={busy || !postalValid} onPress={() => run(async () => {
         setQuotes(null);
         onQuote(null);
         setPointId('');
         setPoints(null);
-        setPoints(await request('/shipping/pickup-points', { postal: fields.toPostalCode }));
+        setPoints(await request('/shipping/pickup-points', { postal: postal }));
       })} />
       {points?.length === 0 && <Text>Nessun punto di ritiro disponibile per questo CAP.</Text>}
       {points?.length > 0 && <Choices value={pointId} values={Object.fromEntries(points.map(point => {
@@ -86,14 +68,13 @@ export default function SandboxShipping({ Button, Choices, Field, styles: s, run
         onQuote(null);
       }} />}
     </>}
-    <Button label="Calcola stima" disabled={busy || !postalValid || !originValid || !packageValid ||
+    <Button label="Calcola stima" disabled={busy || !postalValid ||
       (delivery === 'pickup' && !pointId)} onPress={() => run(async () => {
       setQuotes(null);
       onQuote(null);
-      const parcel = Object.fromEntries(Object.keys(packageFields).map(key => [key, Number(fields[key])]));
       setQuotes(await request('/shipping/quotes', {
-        fromPostalCode: fields.fromPostalCode, toPostalCode: fields.toPostalCode, delivery, listingId: listing,
-        servicePointId: delivery === 'pickup' ? pointId : undefined, packages: [parcel],
+        toPostalCode: postal, delivery, listingId: listing,
+        servicePointId: delivery === 'pickup' ? pointId : undefined,
       }));
     })} />
     {quotes?.length === 0 && <Text>Nessuna tariffa disponibile per questi dati.</Text>}

@@ -79,10 +79,14 @@ test('checkout charges the shipping amount saved by the server, ignoring client 
       res.end(JSON.stringify({ id: buyerId, email_confirmed_at: '2026-12-03T00:00:00Z' }));
     } else if (path === '/rest/v1/listings') {
       res.end(JSON.stringify([{ id: listingId, updated_at: '2026-12-03T00:00:00Z' }]));
+    } else if (path === '/rest/v1/sandbox_listing_packages') {
+      res.end(JSON.stringify([{ postal_code: '27050', weight_grams: 750, length_cm: 30,
+        width_cm: 20, height_cm: 15, revision: quoteId }]));
     } else if (path === '/rest/v1/sandbox_shipping_quotes') {
       assert.equal(req.headers.authorization, 'Bearer service-fixture');
       [saved] = body;
       assert.equal(saved.shipping_cents, 650);
+      assert.equal(saved.package_revision, quoteId);
       assert.equal(saved.buyer_id, buyerId);
       res.end(JSON.stringify([{ id: quoteId, service_code: saved.service_code, shipping_cents: saved.shipping_cents }]));
     } else if (path === '/rest/v1/rpc/reserve_shipped_sandbox_order') {
@@ -97,7 +101,11 @@ test('checkout charges the shipping amount saved by the server, ignoring client 
   const base = await listen(createSandboxServer({
     supabaseUrl, publishableKey: 'fixture', serviceKey: 'service-fixture', stripeKey: 'sk_test_fixture',
     webhookSecret: 'whsec_fixture', returnOrigin: 'https://market.example',
-    shippingProvider: { rates: async () => [{ id: 'home', name: 'Domicilio', cents: 650 }] },
+    shippingProvider: { rates: async payload => {
+      assert.equal(payload.fromPostalCode, '27050');
+      assert.deepEqual(payload.packages,[{ weightGrams: 750, lengthCm: 30, widthCm: 20, heightCm: 15 }]);
+      return [{ id: 'home', name: 'Domicilio', cents: 650 }];
+    } },
     stripeRequest: async (target, spec) => {
       assert.equal(spec.body.get('line_items[1][price_data][unit_amount]'), '650');
       return Response.json({ id: 'cs_test_mock', livemode: false, currency: 'eur', amount_total: 1770,
@@ -107,7 +115,7 @@ test('checkout charges the shipping amount saved by the server, ignoring client 
   const post = (path, body) => fetch(base + path, { method: 'POST',
     headers: { authorization: 'Bearer buyer-fixture', 'content-type': 'application/json' },
     body: JSON.stringify(body) });
-  const quotation = await post('/shipping/quotes', { listingId, delivery: 'home', fromPostalCode: '27050',
+  const quotation = await post('/shipping/quotes', { listingId, delivery: 'home', fromPostalCode: '99999',
     toPostalCode: '00144', shippingCents: 1, packages: [{ weightGrams: 500, lengthCm: 20, widthCm: 10, heightCm: 5 }] });
   assert.equal(quotation.status, 200);
   assert.equal((await quotation.json()).data[0].quoteId, quoteId);

@@ -146,10 +146,21 @@ export function createSandboxServer({
             .neq('seller_id', data.user.id).maybeSingle());
           if (!listing) return send(409, { error: 'Annuncio non disponibile' });
         }
+        let parcel;
+        if (listing) {
+          parcel = await unwrap(service.from('sandbox_listing_packages')
+            .select('postal_code,weight_grams,length_cm,width_cm,height_cm,revision')
+            .eq('listing_id', listing.id).maybeSingle());
+          if (!parcel) return send(409, { error: 'Il venditore non ha ancora impostato il pacco per questo annuncio' });
+          payload.fromPostalCode = parcel.postal_code;
+          payload.packages = [{ weightGrams: parcel.weight_grams, lengthCm: parcel.length_cm,
+            widthCm: parcel.width_cm, heightCm: parcel.height_cm }];
+        }
         const rates = await shippingProvider.rates(payload);
         if (!listing || !rates.length) return send(200, { data: rates });
         const rows = rates.slice(0, 10).map(rate => ({
           buyer_id: data.user.id, listing_id: listing.id, listing_updated_at: listing.updated_at,
+          package_revision: parcel.revision,
           shipping_cents: rate.cents, service_code: rate.id, delivery: payload.delivery,
           origin_postal_code: payload.fromPostalCode, destination_postal_code: payload.toPostalCode,
           packages: payload.packages.map(({ weightGrams, lengthCm, widthCm, heightCm }) =>
@@ -194,7 +205,9 @@ export function createSandboxServer({
         pickup_fair: payload.pickupFairId ?? null, collection_day: payload.pickupDay ?? null,
       }));
     } catch {
-      return send(409, { error: 'Articolo non disponibile per l’acquisto di prova' });
+      return send(409, { error: payload.fulfillment === 'shipping'
+        ? 'Articolo o preventivo non disponibile. Richiedi una nuova stima.'
+        : 'Articolo non disponibile per l’acquisto di prova' });
     }
     if (order.state !== 'reserved') return send(409, { error: 'Ordine di prova già elaborato' });
     try {
