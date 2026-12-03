@@ -59,6 +59,8 @@
 
 - Le segnalazioni di annunci e utenti entrano in una coda amministrativa con MFA. Il moderatore registra la presa in carico e l’esito motivato, con audit. L’autore consulta le proprie segnalazioni dal profilo. Per le segnalazioni di annunci attivi il moderatore può oscurare il contenuto e chiudere la segnalazione nella stessa operazione. Gli annunci vincolati a un ordine di prova in corso richiedono prima la gestione dell’ordine. Il database limita a dieci le segnalazioni per profilo nelle ultime 24 ore e blocca le autosegnalazioni. Le azioni sugli account restano separate.
 
+- Gli amministratori con MFA possono limitare e riattivare un profilo, con motivazione e audit. La restrizione nasconde gli annunci al pubblico e blocca nuove pubblicazioni, messaggi, offerte e ordini. L’account resta utilizzabile per consultare lo storico e le richieste privacy. Restano da verificare la comunicazione della decisione nel profilo e il comportamento nei servizi esterni.
+
 ## Risultati di collaudo
 
 - Test offline: PostgreSQL integrato per migrazioni/RLS, MFA, finestre commerciali, moderazione, chat, offerte, coda social e ordini; test Node per centesimi, idempotenza e firme.

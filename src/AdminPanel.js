@@ -104,6 +104,30 @@ function ReportReview({ item, Button, Field, styles: s, run, busy, onUpdate }) {
   </View>;
 }
 
+function AccountRestrictions({ Button, Field, styles: s, run, busy }) {
+  const [user, setUser] = useState('');
+  const [reason, setReason] = useState('');
+  const [message, setMessage] = useState('');
+  async function change(restricted) {
+    await result(db.rpc('set_market_account_restriction', {
+      profile_uuid: user.trim(), restricted, explanation: reason,
+    }));
+    setMessage(restricted ? 'Profilo limitato.' : 'Restrizione rimossa.');
+  }
+  const disabled = busy || !/^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i.test(user.trim()) ||
+    reason.trim().length < 10;
+  return <View style={s.card}>
+    <Text style={s.heading}>Restrizioni dei profili</Text>
+    <Field label="ID profilo" value={user} onChangeText={value => { setUser(value); setMessage(''); }}
+      autoCapitalize="none" maxLength={36} editable={!busy} />
+    <Field label="Motivazione visibile al titolare del profilo" value={reason} onChangeText={setReason}
+      maxLength={1000} multiline editable={!busy} />
+    <Button quiet label="Limita profilo" disabled={disabled} onPress={() => run(() => change(true))} />
+    <Button quiet label="Rimuovi restrizione" disabled={disabled} onPress={() => run(() => change(false))} />
+    {message && <Text accessibilityLiveRegion="polite">{message}</Text>}
+  </View>;
+}
+
 export default function AdminPanel({ Button, Field, styles: s, run, busy, onClose, photosFor }) {
   const [authorized, setAuthorized] = useState(false);
   const [enrollment, setEnrollment] = useState(null);
@@ -204,6 +228,7 @@ export default function AdminPanel({ Button, Field, styles: s, run, busy, onClos
       {!reports.length && <Text>Nessuna segnalazione da esaminare.</Text>}
       {reports.map(report => <ReportReview key={report.id} item={report}
         Button={Button} Field={Field} styles={s} run={run} busy={busy} onUpdate={load} />)}
+      <AccountRestrictions Button={Button} Field={Field} styles={s} run={run} busy={busy} />
       <Text style={s.heading}>Contestazioni degli acquisti di prova</Text>
       {!disputes.length && <Text>Nessuna contestazione ricevuta.</Text>}
       {disputes.map(item => <DisputeResolution key={item.order_id} item={item}

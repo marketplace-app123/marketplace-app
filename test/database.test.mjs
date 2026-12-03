@@ -412,6 +412,25 @@ test('migrations enforce ownership, moderation, chat visibility, blocking and pr
     await pg.exec("reset role; update public.reports set created_at=now()-interval '25 hours'");
     await actAs(buyer);
     await pg.query(newReport,[reportFixtures[8].id]);
+    const restrict = 'select public.set_market_account_restriction($1,$2,$3)';
+    const target = reportFixtures[0].id;
+    await assert.rejects(pg.query(restrict,[seller,true,explanation]), /riservato/);
+    await actAs(outsider);
+    await assert.rejects(pg.query(restrict,[outsider,true,explanation]), /non disponibili/);
+    await pg.query(restrict,[seller,true,explanation]);
+    await actAs(buyer);
+    assert.deepEqual((await pg.query('select id from public.listings where id=$1',[target])).rows,[]);
+    await assert.rejects(pg.query(reserve,[target,requestId.replace(/22$/,'99')]), /non disponibile/);
+    await assert.rejects(pg.query(start,[target]), /non disponibile/);
+    await assert.rejects(pg.query("select public.send_message($1,'Nuovo messaggio')",[id]), /non disponibile/);
+    await actAs(seller);
+    assert.deepEqual((await pg.query('select id from public.listings where id=$1',[target])).rows,[{ id:target }]);
+    await assert.rejects(pg.query(`insert into public.listings(seller_id,title,description,price_cents,category,city)
+      values ($1,'Nuovo articolo','Descrizione',1000,'Casa','Roma')`,[seller]), /Account limitato/);
+    await actAs(outsider);
+    await pg.query(restrict,[seller,false,explanation]);
+    await actAs(buyer);
+    assert.deepEqual((await pg.query('select id from public.listings where id=$1',[target])).rows,[{ id:target }]);
   } finally {
     await pg.close();
   }
