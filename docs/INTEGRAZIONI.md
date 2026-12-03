@@ -81,6 +81,6 @@ Lo script accetta esclusivamente una chiave Stripe `sk_test_`, apre una sessione
 
 ### Rimborsi di prova
 
-Il backend accetta `POST /refund` con `orderId` quando `MARKET_SANDBOX_REFUNDS_ENABLED=true`. La richiesta richiede l’amministratore con MFA e una contestazione interna aperta su un ordine di prova. Il server legge importo e pagamento dal database e invia a Stripe solo una richiesta di rimborso integrale.
+Il backend accetta `POST /refund` con `orderId` quando `MARKET_SANDBOX_REFUNDS_ENABLED=true`. La richiesta richiede l’amministratore con MFA e una contestazione interna aperta su un ordine di prova. Il server legge importo e pagamento dal database e invia a Stripe solo una richiesta di rimborso integrale. Per mostrare il comando nel pannello della beta impostare anche `EXPO_PUBLIC_SANDBOX_REFUNDS_ENABLED=true` insieme all’URL pubblico del backend di collaudo.
 
 L’ordine passa a rimborsato dopo la ricezione del webhook firmato. In caso di timeout, riprovare dallo stesso ordine entro 23 ore mantiene la stessa chiave di idempotenza Stripe. Superato questo intervallo, verificare l’esito in Stripe prima di ulteriori operazioni. Le contestazioni del gestore, gli importi parziali e i pagamenti live seguono flussi distinti.

@@ -14,24 +14,61 @@ function integer(value) {
   return Number(value);
 }
 
+const checkoutEndpoint = process.env.EXPO_PUBLIC_SANDBOX_CHECKOUT_URL;
+const refundsAvailable = Boolean(checkoutEndpoint) && process.env.EXPO_PUBLIC_SANDBOX_REFUNDS_ENABLED === 'true';
+
 function DisputeResolution({ item, Button, Field, styles: s, run, busy, onUpdate }) {
   const [reason, setReason] = useState('');
+  const [confirmRefund, setConfirmRefund] = useState(false);
   const refunded = item.sandbox_orders?.state === 'refunded';
+  const requested = Boolean(item.refund_requested_at);
+  const retryAvailable = requested && Date.now() - Date.parse(item.refund_requested_at) < 23 * 3600000;
+
+  async function refund() {
+    const { session } = await result(db.auth.getSession());
+    if (!session) throw new Error('Accedi per continuare.');
+    try {
+      const response = await fetch(new URL('/refund', checkoutEndpoint).href, {
+        method: 'POST',
+        redirect: 'error',
+        headers: { Authorization: 'Bearer ' + session.access_token, 'Content-Type': 'application/json' },
+        body: JSON.stringify({ orderId: item.order_id }),
+      });
+      const outcome = await response.json();
+      if (!response.ok) throw new Error(outcome.error || 'Rimborso sandbox non disponibile.');
+    } finally {
+      setConfirmRefund(false);
+      await onUpdate();
+    }
+  }
+
   return <View style={s.card}>
     <Text>{item.reason}</Text>
     <Text selectable>Ordine {item.order_id}</Text>
     <Text>{new Date(item.created_at).toLocaleDateString('it-IT')}</Text>
     {item.outcome ? <Text>{item.outcome === 'refunded' ? 'Rimborso confermato' : 'Contestazione respinta'} · {item.outcome_reason}</Text>
       : <>
-        <Field label="Motivazione dell’esito" value={reason} onChangeText={setReason} multiline
-          maxLength={1000} editable={!busy} />
-        <Button quiet label={refunded ? 'Registra rimborso confermato' : 'Respingi contestazione'}
-          disabled={busy || reason.trim().length < 10} onPress={() => run(async () => {
-            await result(db.rpc('resolve_sandbox_buyer_dispute', {
-              order_uuid: item.order_id, next_outcome: refunded ? 'refunded' : 'dismissed', explanation: reason,
-            }));
-            await onUpdate();
-          })} />
+        {requested && !refunded && <Text>
+          {retryAvailable ? 'Richiesta inviata o in attesa di verifica da Stripe.' : 'Verifica l’esito in Stripe prima di procedere.'}
+        </Text>}
+        {(refunded || !requested) && <>
+          <Field label="Motivazione dell’esito" value={reason} onChangeText={setReason} multiline
+            maxLength={1000} editable={!busy} />
+          <Button quiet label={refunded ? 'Registra rimborso confermato' : 'Respingi contestazione'}
+            disabled={busy || reason.trim().length < 10} onPress={() => run(async () => {
+              await result(db.rpc('resolve_sandbox_buyer_dispute', {
+                order_uuid: item.order_id, next_outcome: refunded ? 'refunded' : 'dismissed', explanation: reason,
+              }));
+              await onUpdate();
+            })} />
+        </>}
+        {refundsAvailable && !refunded && (!requested || retryAvailable) &&
+          (confirmRefund ? <>
+            <Text>Invia a Stripe una richiesta di rimborso integrale per questo ordine di prova.</Text>
+            <Button quiet label="Annulla" disabled={busy} onPress={() => setConfirmRefund(false)} />
+            <Button label="Conferma rimborso di prova" disabled={busy} onPress={() => run(refund)} />
+          </> : <Button quiet label={requested ? 'Riprova la richiesta di rimborso' : 'Richiedi rimborso di prova'}
+            disabled={busy} onPress={() => setConfirmRefund(true)} />)}
       </>}
   </View>;
 }
@@ -62,7 +99,7 @@ export default function AdminPanel({ Button, Field, styles: s, run, busy, onClos
       result(db.from('listings').select('*').eq('status', 'pending').order('created_at').limit(50)),
       result(db.from('reports').select('*').order('created_at', { ascending: false }).limit(50)),
       result(db.from('privacy_requests').select('*').in('state', ['open', 'processing']).order('created_at').limit(50)),
-      result(db.from('sandbox_buyer_disputes').select('order_id,reason,created_at,outcome,outcome_reason,sandbox_orders(state)')
+      result(db.from('sandbox_buyer_disputes').select('order_id,reason,created_at,outcome,outcome_reason,refund_requested_at,sandbox_orders(state)')
         .order('created_at', { ascending: false }).limit(50)),
     ]);
     setCounts(stats);

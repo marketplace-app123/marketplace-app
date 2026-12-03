@@ -149,3 +149,39 @@ test('checkout readiness reflects the sandbox database flag without disclosing c
   assert.equal(error.status, 503);
   assert.deepEqual(await error.json(), { status: 'unavailable' });
 });
+
+test('refund endpoint is opt-in and uses the order authorized by the admin RPC', async t => {
+  const orderId = '00000000-0000-0000-0000-000000000075';
+  const supabaseUrl = await listen(createServer((req, res) => {
+    res.setHeader('content-type', 'application/json');
+    const admin = req.headers.authorization === 'Bearer admin-fixture';
+    if (req.url === '/rest/v1/rpc/is_market_admin') return res.end(JSON.stringify(admin));
+    assert.equal(req.url, '/rest/v1/rpc/request_sandbox_dispute_refund');
+    assert.ok(admin);
+    res.end(JSON.stringify({ id:orderId, payment_intent_id:'pi_fixture', total_cents:650 }));
+  }), t);
+  let providerCalls = 0;
+  const settings = { supabaseUrl, publishableKey:'fixture', serviceKey:'service-fixture', stripeKey:'sk_test_fixture',
+    webhookSecret:'whsec_fixture', returnOrigin:'https://market.example',
+    stripeRequest:async (url, options) => {
+      providerCalls++;
+      assert.equal(url, 'https://api.stripe.com/v1/refunds');
+      assert.equal(options.body.get('amount'), '650');
+      return Response.json({ object:'refund', id:'re_fixture', amount:650, currency:'eur',
+        status:'pending', payment_intent:'pi_fixture' });
+    },
+  };
+  const enabled = await listen(createSandboxServer({ ...settings, refundsEnabled:true }), t);
+  const disabled = await listen(createSandboxServer(settings), t);
+  const post = (base, token) => fetch(base+'/refund', {
+    method:'POST', headers:{ authorization:'Bearer '+token, 'content-type':'application/json' },
+    body:JSON.stringify({ orderId, amount: 1 }),
+  });
+  assert.equal((await post(disabled,'admin-fixture')).status,404);
+  assert.equal((await post(enabled,'buyer-fixture')).status,403);
+  assert.equal(providerCalls,0);
+  const response = await post(enabled,'admin-fixture');
+  assert.equal(response.status,202);
+  assert.deepEqual(await response.json(),{ status:'pending' });
+  assert.equal(providerCalls,1);
+});
