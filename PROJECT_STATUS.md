@@ -18,7 +18,7 @@
 | Admin | TOTP obbligatorio per i privilegi, moderazione con anteprima foto, segnalazioni, prezzi, quote, data di lancio, conteggi reali e log. Registrazione manuale della partecipazione effettiva, profilo espositore verificato e idoneità calcolata sui giorni configurati. |
 | Regole promozionali | Lancio disattivato finché manca una data ufficiale, finestra iniziale di 90 giorni prorogabile, validità espositore di 30 giorni configurabile, listino e quote. Fondatore alla prima approvazione dopo il lancio, fino a 500. |
 | Checkout di prova | Ordini con riserva e importi congelati, riepilogo, ritiro a mano o in fiera, checkout Stripe di test, verifica firme, idempotenza, cronologia e conferma ricezione. Il frontend e il DB richiedono attivazione sandbox esplicita. |
-| Social | Consenso vendita per annuncio, coda SQL per canale, filtro di stato e consenso al claim, renderer H.264 1080 × 1920 con logo, foto, testo, prezzo, transizioni e musica opzionale autorizzata. |
+| Social | Consenso vendita per annuncio, coda SQL per canale, filtro di stato e consenso al claim, selettori per le sette rubriche, adattatore webhook Make disabilitato di default e renderer H.264 1080 × 1920 con logo, foto, testo, prezzo, transizioni e musica opzionale autorizzata. |
 | Lancio e documenti | Generatore QR e locandina A4, materiali social e inviti, copy per gli store, confronto preliminare fornitori e bozze da validare. |
 | Build | Profili EAS e dispositivi iPad abilitati. Prebuild ed export JS per Android e iOS verificati. La beta ha identificativi e schema URL separati. La produzione mantiene l'identificativo Android esistente e assegna un identificativo iOS provvisorio, da verificare su App Store Connect. |
 
