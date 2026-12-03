@@ -5,16 +5,19 @@ const cap = /^\d{5}$/;
 const carrierPattern = /^[a-z0-9][a-z0-9_-]{0,40}$/;
 const deliveryType = { home: 'home_delivery', pickup: 'service_point' };
 
+export class ShippingInputError extends Error {}
+
 function postalCode(value) {
-  if (typeof value !== 'string' || !cap.test(value)) throw new Error('Inserisci un CAP italiano valido.');
+  if (typeof value !== 'string' || !cap.test(value)) throw new ShippingInputError('Inserisci un CAP italiano valido.');
   return value;
 }
 
-function parcel({ weightGrams, lengthCm, widthCm, heightCm }) {
+function parcel(input) {
+  const { weightGrams, lengthCm, widthCm, heightCm } = input ?? {};
   const values = [weightGrams, lengthCm, widthCm, heightCm];
   if (!values.every(value => Number.isSafeInteger(value) && value > 0) ||
       weightGrams > 50000 || Math.max(lengthCm,widthCm,heightCm) > 250) {
-    throw new Error('Peso o dimensioni del pacco non validi.');
+    throw new ShippingInputError('Peso o dimensioni del pacco non validi.');
   }
   return {
     weight: { value: (weightGrams / 1000).toFixed(3), unit: 'kg' },
@@ -59,9 +62,9 @@ export function sendcloud({ apiKey, apiSecret, request = fetch }) {
   return {
     async rates({ fromPostalCode, toPostalCode, packages, delivery, servicePointId }) {
       if (!Array.isArray(packages) || packages.length < 1 || packages.length > 6 ||
-          !Object.hasOwn(deliveryType,delivery)) throw new Error('Configurazione spedizione non valida.');
+          !Object.hasOwn(deliveryType,delivery)) throw new ShippingInputError('Configurazione spedizione non valida.');
       if (delivery === 'pickup' && !/^\d{1,20}$/.test(String(servicePointId ?? ''))) {
-        throw new Error('Seleziona un punto di ritiro.');
+        throw new ShippingInputError('Seleziona un punto di ritiro.');
       }
       const body = {
         from_address: { country_code: 'IT', postal_code: postalCode(fromPostalCode) },
@@ -76,8 +79,8 @@ export function sendcloud({ apiKey, apiSecret, request = fetch }) {
     },
 
     async servicePoints({ postal, carriers = [] }) {
-      if (!Array.isArray(carriers) || carriers.length > 12 || carriers.some(code => !carrierPattern.test(code))) {
-        throw new Error('Elenco corrieri non valido.');
+      if (!Array.isArray(carriers) || carriers.length > 12 || carriers.some(code => typeof code !== 'string' || !carrierPattern.test(code))) {
+        throw new ShippingInputError('Elenco corrieri non valido.');
       }
       const params = new URLSearchParams({ country_code: 'IT', address_postal_code: postalCode(postal), limit: '20' });
       if (carriers.length) carriers.forEach(code => params.append('carrier_code',code));

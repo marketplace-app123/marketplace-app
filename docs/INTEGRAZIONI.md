@@ -56,3 +56,13 @@ Il webhook Make del marketplace include `presence.days` e `presence.caption` qua
 Passare `presence` al manifesto di `scripts/promo-video.mjs` per inserire Codevilla e le prime tre date sul video verticale. Usare `presence.caption` per la didascalia completa. Per il sito ufficiale serve mappare i campi equivalenti dallo scenario Make esistente. Prima dell'attivazione, collaudare un caricamento privato sul canale YouTube autorizzato e il flusso di revisione/consenso richiesto dal connettore TikTok. Conservare gli identificativi distinti di upload e di post effettivamente pubblicato.
 
 [Regole di condivisione TikTok](https://developers.tiktok.com/docs/en/content-sharing-guidelines) · [Upload YouTube](https://developers.google.com/youtube/data/guides/uploading_a_video)
+
+### Preventivi e punti di ritiro nel backend di collaudo
+
+Per attivare le rotte sulla stessa istanza Node del checkout sandbox, impostare `MARKET_SHIPPING_QUOTES_ENABLED=true` e configurare `MARKET_SENDCLOUD_API_KEY` e `MARKET_SENDCLOUD_API_SECRET` solo sul server. L'istanza usa l'origine già configurata per il checkout e richiede un token Supabase di un utente con email confermata.
+
+- `POST /shipping/quotes` accetta `fromPostalCode`, `toPostalCode`, `delivery` (`home` o `pickup`), `servicePointId` per il ritiro e `packages` con `weightGrams`, `lengthCm`, `widthCm` e `heightCm`.
+- `POST /shipping/pickup-points` accetta `postal` e l'elenco facoltativo `carriers`.
+- Entrambe le risposte restituiscono i risultati in `data`. Per il collaudo è previsto un limite di 30 richieste verificate al minuto per processo, condiviso tra le due rotte.
+
+Le rotte restituiscono informazioni. L'acquisto o la generazione di etichette richiedono un flusso distinto. Prima di aggiungere il costo al checkout serve registrare il preventivo lato server, associarlo al pacco e all'acquirente e verificarne la scadenza.

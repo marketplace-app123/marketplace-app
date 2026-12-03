@@ -1,17 +1,18 @@
 import { createServer } from 'node:http';
 import { pathToFileURL } from 'node:url';
 import { createClient } from '@supabase/supabase-js';
+import { sendcloud, ShippingInputError } from '../shipping/sendcloud.mjs';
 import { stripeSandbox, verifyStripeEvent } from './stripe-sandbox.mjs';
 
 const uuid = /^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/i;
 const sessionOptions = { persistSession: false, autoRefreshToken: false, detectSessionInUrl: false };
 
-async function raw(request) {
+async function raw(request, limit = 1024 * 1024) {
   const buffers = [];
   let length = 0;
-  for await (const chunk of request) {
+  for await (const chunk of request.iterator({ destroyOnReturn: false })) {
     length += chunk.length;
-    if (length > 1024 * 1024) throw new Error('Richiesta troppo grande');
+    if (length > limit) throw new Error('Richiesta troppo grande');
     buffers.push(chunk);
   }
   return Buffer.concat(buffers);
@@ -24,13 +25,15 @@ async function unwrap(query) {
 }
 
 export function createSandboxServer({
-  supabaseUrl, publishableKey, serviceKey, stripeKey, webhookSecret, returnOrigin, stripeRequest = fetch,
+  supabaseUrl, publishableKey, serviceKey, stripeKey, webhookSecret, returnOrigin, stripeRequest = fetch, shippingProvider,
 }) {
   if (!supabaseUrl || !publishableKey || !serviceKey || !webhookSecret?.startsWith('whsec_')) {
     throw new Error('Configurazione sandbox incompleta');
   }
   const browserOrigin = new URL(returnOrigin).origin;
   const provider = stripeSandbox({ key: stripeKey, returnOrigin: browserOrigin, request: stripeRequest });
+  let shippingWindow = 0;
+  let shippingRequests = 0;
   const service = createClient(supabaseUrl, serviceKey, { auth: sessionOptions });
 
   async function record(event) {
@@ -83,7 +86,10 @@ export function createSandboxServer({
         return send(503, { error: 'Evento di prova non applicato' });
       }
     }
-    if (req.url !== '/checkout') return send(404, { error: 'Risorsa non disponibile' });
+    const shippingPath = req.url === '/shipping/quotes' || req.url === '/shipping/pickup-points';
+    if (req.url !== '/checkout' && !(shippingPath && shippingProvider)) {
+      return send(404, { error: 'Risorsa non disponibile' });
+    }
     if (req.headers.origin && req.headers.origin !== browserOrigin) return send(403, { error: 'Origine non ammessa' });
     res.setHeader('Access-Control-Allow-Origin', browserOrigin);
     res.setHeader('Access-Control-Allow-Methods', 'POST, OPTIONS');
@@ -96,6 +102,36 @@ export function createSandboxServer({
     const client = createClient(supabaseUrl, publishableKey, {
       auth: sessionOptions, global: { headers: { Authorization: authorization } },
     });
+    if (shippingPath) {
+      let payload;
+      try {
+        payload = JSON.parse((await raw(req, 8192)).toString('utf8'));
+        if (!payload || typeof payload !== 'object' || Array.isArray(payload)) throw new ShippingInputError();
+      } catch {
+        return send(400, { error: 'Dati della spedizione non validi' });
+      }
+      try {
+        const { data, error } = await client.auth.getUser(authorization.slice(7));
+        if (error || !data?.user?.email_confirmed_at) return send(401, { error: 'Accesso verificato richiesto' });
+        const now = Date.now();
+        if (now >= shippingWindow) {
+          shippingWindow = now + 60000;
+          shippingRequests = 0;
+        }
+        if (shippingRequests >= 30) {
+          res.setHeader('Retry-After', String(Math.ceil((shippingWindow - now) / 1000)));
+          return send(429, { error: 'Troppe richieste. Riprova tra poco.' });
+        }
+        shippingRequests++;
+        const result = req.url === '/shipping/quotes'
+          ? await shippingProvider.rates(payload)
+          : await shippingProvider.servicePoints(payload);
+        return send(200, { data: result });
+      } catch (error) {
+        if (error instanceof ShippingInputError) return send(400, { error: error.message });
+        return send(503, { error: 'Preventivi di spedizione temporaneamente non disponibili' });
+      }
+    }
     let payload;
     try {
       payload = JSON.parse((await raw(req)).toString('utf8'));
@@ -140,6 +176,9 @@ if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) 
     stripeKey: process.env.MARKET_STRIPE_TEST_KEY,
     webhookSecret: process.env.MARKET_STRIPE_WEBHOOK_SECRET,
     returnOrigin: process.env.MARKET_CHECKOUT_RETURN_ORIGIN,
+    shippingProvider: process.env.MARKET_SHIPPING_QUOTES_ENABLED === 'true'
+      ? sendcloud({ apiKey: process.env.MARKET_SENDCLOUD_API_KEY, apiSecret: process.env.MARKET_SENDCLOUD_API_SECRET })
+      : undefined,
   });
   const port = Number(process.env.MARKET_CHECKOUT_PORT || 3100);
   server.listen(port, '127.0.0.1', () => console.log('Checkout di prova in ascolto sulla porta ' + port));
