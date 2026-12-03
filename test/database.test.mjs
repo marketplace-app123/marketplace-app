@@ -200,6 +200,22 @@ test('migrations enforce ownership, moderation, chat visibility, blocking and pr
     assert.equal(shipped.fulfillment,'shipping');
     assert.equal((await pg.query(ship, [shipListing,shipRequest,shipQuote])).rows[0].id,shipped.id);
     await assert.rejects(pg.query(reserve, [shipListing,shipRequest]), /diversa/);
+    const pruneQuotes = 'select public.prune_expired_sandbox_shipping_quotes() as removed';
+    await assert.rejects(pg.query(pruneQuotes), /permission denied/);
+    await pg.exec('reset role');
+    await pg.query("update public.sandbox_shipping_quotes set expires_at=now()-interval '1 minute' where id=$1",[shipQuote]);
+    await pg.query(`insert into public.sandbox_shipping_quotes
+      (buyer_id,listing_id,listing_updated_at,shipping_cents,service_code,delivery,origin_postal_code,destination_postal_code,packages,expires_at)
+      select buyer_id,listing_id,listing_updated_at,shipping_cents,service_code,delivery,origin_postal_code,destination_postal_code,packages,expiry
+      from public.sandbox_shipping_quotes cross join (values
+        (now()-interval '1 minute'),(now()+interval '1 minute')) dates(expiry) where id=$1`, [shipQuote]);
+    await pg.exec('set role service_role');
+    assert.equal((await pg.query(pruneQuotes)).rows[0].removed,1);
+    assert.equal((await pg.query(pruneQuotes)).rows[0].removed,0);
+    await pg.exec('reset role');
+    assert.equal((await pg.query('select count(*)::integer as count from public.sandbox_shipping_quotes')).rows[0].count,2);
+    await actAs(buyer);
+
     const pickupReserve = "select (public.reserve_sandbox_order($1,$2,'tucano_fiere',null,$3,$4)).*";
     await assert.rejects(pg.query(pickupReserve, [listing,requestId,'invented',selections[0].day]), /ritiro in fiera/);
     const pickupArgs = [listing,requestId,selections[0].fair_id,selections[0].day];

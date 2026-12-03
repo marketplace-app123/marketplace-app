@@ -69,7 +69,7 @@ Per attivare le rotte sulla stessa istanza Node del checkout sandbox, impostare 
 
 Con `listingId`, il backend conserva fino alle prime dieci tariffe per 15 minuti e restituisce un `quoteId` per ciascuna. Il checkout di prova accetta `fulfillment: 'shipping'` e `shippingQuoteId`, verifica acquirente, annuncio e scadenza e usa l’importo salvato. Lo stesso riferimento di acquisto consente di riprovare la creazione della sessione Stripe dopo un errore temporaneo, mentre un preventivo già usato è associato a un solo ordine.
 
-Il flusso prova il calcolo e il pagamento sandbox. I CAP e le misure sono immessi a scopo di collaudo. Per una spedizione operativa servono dati del pacco dal venditore, indirizzo di consegna o punto di ritiro verificato, etichette, tracking e resi. Configurare anche la pulizia periodica dei preventivi scaduti senza ordine.
+Il flusso prova il calcolo e il pagamento sandbox. I CAP e le misure sono immessi a scopo di collaudo. Per una spedizione operativa servono dati del pacco dal venditore, indirizzo di consegna o punto di ritiro verificato, etichette, tracking e resi. Sul solo server di collaudo, programmare `node scripts/prune-shipping-quotes.mjs` con `MARKET_SHIPPING_QUOTE_PRUNE_ENABLED=true` e le credenziali Supabase lato server. Ogni esecuzione elimina al massimo 1.000 preventivi scaduti senza ordine. I preventivi validi e quelli collegati a un ordine vengono conservati.
 
 Per mostrare la scelta Spedizione nel checkout della build di collaudo, impostare `EXPO_PUBLIC_SANDBOX_SHIPPING_ENABLED=true` insieme a `EXPO_PUBLIC_SANDBOX_CHECKOUT_URL`. La stima nell’app supporta un pacco alla volta. Il checkout continua a gestire separatamente il ritiro a mano e a Tucano Fiere.
 
