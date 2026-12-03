@@ -70,6 +70,8 @@ test('checkout charges the shipping amount saved by the server, ignoring client 
   const orderId = '00000000-0000-0000-0000-000000000078';
   let saved;
   let listingVisible = false;
+  let reservedAt = new Date().toISOString();
+  const checkoutKeys = [];
   const supabaseUrl = await listen(createServer(async (req, res) => {
     res.setHeader('content-type', 'application/json');
     const chunks = [];
@@ -95,7 +97,7 @@ test('checkout charges the shipping amount saved by the server, ignoring client 
     } else if (path === '/rest/v1/rpc/reserve_shipped_sandbox_order') {
       assert.equal(req.headers.authorization, 'Bearer buyer-fixture');
       assert.deepEqual(body, { item_uuid: listingId, request_uuid: orderId, quote_uuid: quoteId, agreed_offer: null });
-      res.end(JSON.stringify({ id: orderId, state: 'reserved', item_cents: 1000, shipping_cents: saved.shipping_cents, protection_cents: 120 }));
+      res.end(JSON.stringify({ id: orderId, state: 'reserved', created_at: reservedAt, item_cents: 1000, shipping_cents: saved.shipping_cents, protection_cents: 120 }));
     } else {
       res.writeHead(404);
       res.end('{}');
@@ -111,6 +113,7 @@ test('checkout charges the shipping amount saved by the server, ignoring client 
     } },
     stripeRequest: async (target, spec) => {
       assert.equal(spec.body.get('line_items[1][price_data][unit_amount]'), '650');
+      checkoutKeys.push(spec.headers['Idempotency-Key']);
       return Response.json({ id: 'cs_test_mock', livemode: false, currency: 'eur', amount_total: 1770,
         url: 'https://checkout.stripe.com/c/pay/cs_test_mock' });
     },
@@ -125,10 +128,16 @@ test('checkout charges the shipping amount saved by the server, ignoring client 
   const quotation = await post('/shipping/quotes', quoteInput);
   assert.equal(quotation.status, 200);
   assert.equal((await quotation.json()).data[0].quoteId, quoteId);
-  const checkout = await post('/checkout', { listingId, requestId: orderId, fulfillment: 'shipping',
-    shippingQuoteId: quoteId, shippingCents: 1 });
+  const checkoutInput = { listingId, requestId: orderId, fulfillment: 'shipping',
+    shippingQuoteId: quoteId, shippingCents: 1 };
+  const checkout = await post('/checkout', checkoutInput);
   assert.equal(checkout.status, 200);
   assert.equal((await checkout.json()).quote.totalCents, 1770);
+  assert.equal((await post('/checkout', checkoutInput)).status, 200);
+  assert.deepEqual(checkoutKeys, Array(2).fill('market-checkout-v1-' + orderId));
+  reservedAt = new Date(Date.now() - 24 * 60 * 60 * 1000).toISOString();
+  assert.equal((await post('/checkout', checkoutInput)).status, 409);
+  assert.equal(checkoutKeys.length, 2);
 });
 
 test('checkout readiness reflects the sandbox database flag without disclosing configuration', async t => {

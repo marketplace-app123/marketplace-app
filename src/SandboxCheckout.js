@@ -11,6 +11,26 @@ export const sandboxCheckoutAvailable = Boolean(endpoint);
 const euro = new Intl.NumberFormat('it-IT', { style: 'currency', currency: 'EUR' });
 const price = cents => euro.format(cents / 100);
 
+export async function requestSandboxCheckout(payload) {
+  const { session } = await result(db.auth.getSession());
+  if (!session) throw new Error('Accedi per continuare.');
+  const response = await fetch(new URL('/checkout', endpoint).href, {
+    method: 'POST',
+    headers: { Authorization: 'Bearer ' + session.access_token, 'Content-Type': 'application/json' },
+    body: JSON.stringify(payload),
+  });
+  const data = await response.json();
+  if (!response.ok) {
+    const error = new Error(data.error || 'Checkout di prova non disponibile.');
+    error.status = response.status;
+    throw error;
+  }
+  if (new URL(data.url).origin !== 'https://checkout.stripe.com' || !data.id?.startsWith('cs_test_')) {
+    throw new Error('Collegamento al checkout di prova non valido.');
+  }
+  return data;
+}
+
 export default function SandboxCheckout({ listing, offer, Button, Choices, Field, styles: s, run, busy }) {
   const [shippingQuote, setShippingQuote] = useState(null);
   const [delivery, setDelivery] = useState('in_person');
@@ -28,32 +48,18 @@ export default function SandboxCheckout({ listing, offer, Button, Choices, Field
   async function prepare() {
     const id = requestId || randomUUID();
     setRequestId(id);
-    const { session } = await result(db.auth.getSession());
-    if (!session) throw new Error('Accedi per continuare.');
-    const url = new URL('/checkout', endpoint);
-    const response = await fetch(url.href, {
-      method: 'POST',
-      headers: { Authorization: 'Bearer ' + session.access_token, 'Content-Type': 'application/json' },
-      body: JSON.stringify({
-        listingId: listing, requestId: id, fulfillment: delivery, offerId: offer?.id,
-        shippingQuoteId: delivery === 'shipping' ? shippingQuote?.quoteId : undefined,
-        pickupFairId: delivery === 'tucano_fiere' ? chosen?.fair_id : undefined,
-        pickupDay: delivery === 'tucano_fiere' ? chosen?.day : undefined,
-      }),
-    });
-    const data = await response.json();
-    if (!response.ok) {
-      if (response.status === 409 && delivery === 'shipping') {
+    setCheckout(await requestSandboxCheckout({
+      listingId: listing, requestId: id, fulfillment: delivery, offerId: offer?.id,
+      shippingQuoteId: delivery === 'shipping' ? shippingQuote?.quoteId : undefined,
+      pickupFairId: delivery === 'tucano_fiere' ? chosen?.fair_id : undefined,
+      pickupDay: delivery === 'tucano_fiere' ? chosen?.day : undefined,
+    }).catch(error => {
+      if (error.status === 409 && delivery === 'shipping') {
         setRequestId(null);
         setShippingQuote(null);
       }
-      throw new Error(data.error || 'Checkout di prova non disponibile.');
-    }
-    const checkoutUrl = new URL(data.url);
-    if (checkoutUrl.origin !== 'https://checkout.stripe.com' || !data.id.startsWith('cs_test_')) {
-      throw new Error('Collegamento al checkout di prova non valido.');
-    }
-    setCheckout(data);
+      throw error;
+    }));
   }
 
   return <View style={s.card}>

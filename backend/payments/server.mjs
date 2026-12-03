@@ -236,6 +236,10 @@ export function createSandboxServer({
         : 'Articolo non disponibile per l’acquisto di prova' });
     }
     if (order.state !== 'reserved') return send(409, { error: 'Ordine di prova già elaborato' });
+    // Stripe may remove idempotency keys after 24 hours.
+    if (!(Date.now() - Date.parse(order.created_at) < 23 * 60 * 60 * 1000)) {
+      return send(409, { error: 'Prenotazione da verificare prima di riaprire il pagamento' });
+    }
     try {
       const session = await provider.createCheckout({
         id: order.id, itemCents: order.item_cents, shippingCents: order.shipping_cents,

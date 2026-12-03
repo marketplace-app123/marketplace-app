@@ -1,5 +1,6 @@
 import React, { useEffect, useState } from 'react';
-import { AppState, Text, View } from 'react-native';
+import { AppState, Linking, Text, View } from 'react-native';
+import { requestSandboxCheckout } from './SandboxCheckout';
 import { db, result } from './supabase';
 import { fairDate, tucanoAddress } from './fairs.mjs';
 
@@ -102,6 +103,15 @@ export default function SandboxOrders({ user, returnedFromCheckout, onReturnChec
         {order.fulfillment === 'shipping' && <ShipmentTracking order={order} user={user}
           Button={Button} Field={Field} run={run} busy={busy} onUpdate={async () => setOrders(await query())} />}
         {order.pickup_day && <Text>{tucanoAddress} · {fairDate(order.pickup_day)}</Text>}
+        {order.buyer_id === user && order.state === 'reserved' && <Button disabled={busy}
+          label="Riprendi pagamento di prova" onPress={() => run(async () => {
+            const checkout = await requestSandboxCheckout({
+              listingId: order.listing_id, requestId: order.purchase_request_id, fulfillment: order.fulfillment,
+              offerId: order.accepted_offer_id ?? undefined, shippingQuoteId: order.shipping_quote_id ?? undefined,
+              pickupFairId: order.pickup_fair_id ?? undefined, pickupDay: order.pickup_day ?? undefined,
+            });
+            await Linking.openURL(checkout.url);
+          })} />}
         {order.buyer_id === user && order.state === 'paid' && <Button disabled={busy}
           label="Conferma ricezione di prova" onPress={() => run(async () => {
             await result(db.rpc('confirm_sandbox_receipt',{ order_uuid:order.id }));
