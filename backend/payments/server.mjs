@@ -1,0 +1,143 @@
+import { createServer } from 'node:http';
+import { pathToFileURL } from 'node:url';
+import { createClient } from '@supabase/supabase-js';
+import { stripeSandbox, verifyStripeEvent } from './stripe-sandbox.mjs';
+
+const uuid = /^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/i;
+const sessionOptions = { persistSession: false, autoRefreshToken: false, detectSessionInUrl: false };
+
+async function raw(request) {
+  const buffers = [];
+  let length = 0;
+  for await (const chunk of request) {
+    length += chunk.length;
+    if (length > 1024 * 1024) throw new Error('Richiesta troppo grande');
+    buffers.push(chunk);
+  }
+  return Buffer.concat(buffers);
+}
+
+async function unwrap(query) {
+  const { data, error } = await query;
+  if (error) throw new Error(error.message);
+  return data;
+}
+
+export function createSandboxServer({
+  supabaseUrl, publishableKey, serviceKey, stripeKey, webhookSecret, returnOrigin,
+}) {
+  if (!supabaseUrl || !publishableKey || !serviceKey || !webhookSecret?.startsWith('whsec_')) {
+    throw new Error('Configurazione sandbox incompleta');
+  }
+  const browserOrigin = new URL(returnOrigin).origin;
+  const provider = stripeSandbox({ key: stripeKey, returnOrigin: browserOrigin });
+  const service = createClient(supabaseUrl, serviceKey, { auth: sessionOptions });
+
+  async function record(event) {
+    const object = event.data?.object;
+    if (!object) throw new Error('Oggetto evento mancante');
+    if (event.type === 'checkout.session.completed' && object.payment_status !== 'paid') return;
+    if (event.type === 'checkout.session.completed' || event.type === 'checkout.session.expired') {
+      const expiration = event.type === 'checkout.session.expired';
+      if (object.mode !== 'payment' || !uuid.test(object.metadata?.order_id ?? '') ||
+          object.client_reference_id !== object.metadata.order_id || object.livemode !== false) {
+        throw new Error('Sessione evento non valida');
+      }
+      await unwrap(service.rpc('record_sandbox_payment', {
+        order_uuid: object.metadata.order_id,
+        event_id: event.id,
+        event_kind: expiration ? 'expired' : 'paid',
+        intent_id: typeof object.payment_intent === 'string' ? object.payment_intent : null,
+        paid_cents: object.amount_total, payment_currency: object.currency,
+      }));
+    } else if (event.type === 'charge.refunded' || event.type === 'charge.dispute.created') {
+      const refund = event.type === 'charge.refunded';
+      if (refund && object.refunded !== true) return;
+      if (typeof object.payment_intent !== 'string') throw new Error('Riferimento pagamento mancante');
+      const order = await unwrap(service.from('sandbox_orders').select('id')
+        .eq('payment_intent_id', object.payment_intent).maybeSingle());
+      if (!order) throw new Error('Ordine di prova non ancora associato al pagamento');
+      await unwrap(service.rpc('record_sandbox_payment', {
+        order_uuid: order.id, event_id: event.id, event_kind: refund ? 'refunded' : 'disputed',
+        intent_id: object.payment_intent, paid_cents: refund ? object.amount_refunded : null,
+        payment_currency: refund ? object.currency : null,
+      }));
+    }
+  }
+
+  return createServer(async (req, res) => {
+    res.setHeader('Cache-Control', 'no-store');
+    res.setHeader('Content-Type', 'application/json; charset=utf-8');
+    const send = (status, data) => { res.writeHead(status); res.end(JSON.stringify(data)); };
+    if (req.url === '/webhook' && req.method === 'POST') {
+      let event;
+      try {
+        event = verifyStripeEvent(await raw(req), req.headers['stripe-signature'], webhookSecret);
+      } catch {
+        return send(400, { error: 'Evento di prova non valido' });
+      }
+      try {
+        await record(event);
+        return send(200, { received: true });
+      } catch {
+        return send(503, { error: 'Evento di prova non applicato' });
+      }
+    }
+    if (req.url !== '/checkout') return send(404, { error: 'Risorsa non disponibile' });
+    if (req.headers.origin && req.headers.origin !== browserOrigin) return send(403, { error: 'Origine non ammessa' });
+    res.setHeader('Access-Control-Allow-Origin', browserOrigin);
+    res.setHeader('Access-Control-Allow-Methods', 'POST, OPTIONS');
+    res.setHeader('Access-Control-Allow-Headers', 'authorization, content-type');
+    res.setHeader('Vary', 'Origin');
+    if (req.method === 'OPTIONS') { res.writeHead(204); return res.end(); }
+    if (req.method !== 'POST') return send(405, { error: 'Metodo non disponibile' });
+    if (!/^Bearer \S+$/.test(req.headers.authorization ?? '')) return send(401, { error: 'Accesso richiesto' });
+    const authorization = req.headers.authorization;
+    const client = createClient(supabaseUrl, publishableKey, {
+      auth: sessionOptions, global: { headers: { Authorization: authorization } },
+    });
+    let payload;
+    try {
+      payload = JSON.parse((await raw(req)).toString('utf8'));
+      if (!uuid.test(payload?.listingId ?? '') || !uuid.test(payload?.requestId ?? '') ||
+          !['in_person','tucano_fiere'].includes(payload.fulfillment) ||
+          (payload.offerId != null && !uuid.test(payload.offerId))) throw new Error('request');
+    } catch {
+      return send(400, { error: 'Richiesta di prova non valida' });
+    }
+    const { error: authError } = await client.auth.getUser(authorization.slice(7));
+    if (authError) return send(401, { error: 'Accesso richiesto' });
+    let order;
+    try {
+      order = await unwrap(client.rpc('reserve_sandbox_order', {
+        item_uuid: payload.listingId, request_uuid: payload.requestId,
+        delivery: payload.fulfillment, agreed_offer: payload.offerId ?? null,
+      }));
+    } catch {
+      return send(409, { error: 'Articolo non disponibile per l’acquisto di prova' });
+    }
+    if (order.state !== 'reserved') return send(409, { error: 'Ordine di prova già elaborato' });
+    try {
+      const session = await provider.createCheckout({
+        id: order.id, itemCents: order.item_cents, shippingCents: order.shipping_cents,
+        protectionCents: order.protection_cents,
+      });
+      return send(200, { ...session, orderId: order.id });
+    } catch {
+      return send(503, { error: 'Checkout di prova non disponibile. Riprova con lo stesso riferimento.' });
+    }
+  });
+}
+
+if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
+  const server = createSandboxServer({
+    supabaseUrl: process.env.MARKET_SUPABASE_URL,
+    publishableKey: process.env.MARKET_SUPABASE_PUBLISHABLE_KEY,
+    serviceKey: process.env.MARKET_SUPABASE_SERVICE_KEY,
+    stripeKey: process.env.MARKET_STRIPE_TEST_KEY,
+    webhookSecret: process.env.MARKET_STRIPE_WEBHOOK_SECRET,
+    returnOrigin: process.env.MARKET_CHECKOUT_RETURN_ORIGIN,
+  });
+  const port = Number(process.env.MARKET_CHECKOUT_PORT || 3100);
+  server.listen(port, '127.0.0.1', () => console.log('Checkout di prova in ascolto sulla porta ' + port));
+}

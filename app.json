@@ -4,11 +4,11 @@
     "slug": "vetrina-4-pulsanti-app",
     "version": "1.0.0",
     "orientation": "portrait",
-    "icon": "./assets/icon.png",
+    "icon": "./assets/market-brand.png",
     "splash": {
-      "image": "./assets/splash.png",
+      "image": "./assets/market-brand.png",
       "resizeMode": "contain",
-      "backgroundColor": "#ffffff"
+      "backgroundColor": "#091e46"
     },
     "updates": {
       "enabled": false
@@ -17,7 +17,8 @@
       "**/*"
     ],
     "ios": {
-      "supportsTablet": true
+      "supportsTablet": true,
+      "bundleIdentifier": "com.eventiefiere.market"
     },
     "android": {
       "package": "com.eventiefiere.vetrinaapp",
@@ -27,7 +28,7 @@
     "web": {
       "bundler": "metro",
       "output": "single",
-      "favicon": "./assets/icon.png"
+      "favicon": "./assets/market-brand.png"
     },
     "plugins": [
       [

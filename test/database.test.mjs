@@ -12,7 +12,7 @@ test('migrations enforce ownership, moderation, chat visibility, blocking and pr
   const pg = new PGlite();
   try {
     await pg.exec(`
-      create role anon; create role authenticated;
+      create role anon; create role authenticated; create role service_role;
       create schema auth; create schema storage;
       create table auth.users(id uuid primary key);
       create function auth.uid() returns uuid language sql stable as $$
@@ -32,9 +32,8 @@ test('migrations enforce ownership, moderation, chat visibility, blocking and pr
       $$;
       grant usage on schema auth,storage to anon,authenticated;
       grant select,insert,update,delete on storage.objects to anon,authenticated;
-      alter default privileges in schema public grant select,insert,update,delete on tables to anon,authenticated;
     `);
-    for (const path of ['schema.sql', 'migrations/002_marketplace.sql', 'migrations/003_commercial_policy.sql', 'migrations/004_operations.sql']) {
+    for (const path of ['schema.sql', 'migrations/002_marketplace.sql', 'migrations/003_commercial_policy.sql', 'migrations/004_operations.sql', 'migrations/005_offers.sql', 'migrations/006_privacy_and_social.sql', 'migrations/007_sandbox_orders.sql', 'migrations/008_explicit_client_grants.sql']) {
       await pg.exec(await readFile(new URL('../backend/' + path, import.meta.url), 'utf8'));
     }
     await pg.exec(`
@@ -54,9 +53,19 @@ test('migrations enforce ownership, moderation, chat visibility, blocking and pr
     assert.equal((await pg.query(start, [listing])).rows[0].id, id);
     await pg.query("select public.send_message($1,'È disponibile?')", [id]);
     await assert.rejects(pg.query("select public.send_message($1,'https://example.test')", [id]), /link esterni/);
+    const offered = (await pg.query('select public.propose_offer($1,900) as id',[id])).rows[0].id;
+    await assert.rejects(pg.query("select public.decide_offer($1,$2,'accepted')", [id,offered]), /non disponibile/);
     await actAs(outsider);
+    assert.deepEqual((await pg.query('select * from public.offers')).rows, []);
+    await assert.rejects(pg.query('select public.propose_offer($1,1000)', [id]), /non disponibili/);
     assert.deepEqual((await pg.query('select * from public.messages')).rows, []);
     await assert.rejects(pg.query("select public.send_message($1,'Messaggio di terzi')", [id]), /non disponibile/);
+    await actAs(seller);
+    const counter = (await pg.query('select public.propose_offer($1,950,$2) as id',[id,offered])).rows[0].id;
+    await actAs(buyer);
+    await pg.query("select public.decide_offer($1,$2,'accepted')", [id,counter]);
+    assert.deepEqual((await pg.query('select status from public.offers order by amount_cents')).rows,
+      [{ status: 'countered' }, { status: 'accepted' }]);
     await actAs(seller);
     await pg.query('insert into public.user_blocks(blocked_id) values ($1)', [buyer]);
     await pg.query("select public.edit_listing($1,'Vaso rivisto','Descrizione',1000,'Casa','Roma','sale')", [listing]);
@@ -83,6 +92,53 @@ test('migrations enforce ownership, moderation, chat visibility, blocking and pr
     assert.equal(counts.users, 3);
     await actAs(seller);
     assert.equal((await pg.query('select number from public.founding_sellers')).rows[0].number, 1);
+    await pg.query('insert into public.listing_social_consents(listing_id) values ($1)', [listing]);
+    await pg.query("insert into public.privacy_requests(kind) values ('export')");
+    await assert.rejects(pg.query("insert into public.privacy_requests(kind,state) values ('deletion','completed')"), /row-level security/);
+    await actAs(buyer);
+    assert.deepEqual((await pg.query('select * from public.privacy_requests')).rows, []);
+    await assert.rejects(pg.query("select public.claim_social_job('facebook')"), /permission denied/);
+    await actAs(outsider);
+    await pg.query("select public.enqueue_social($1,'facebook',now())", [listing]);
+    await pg.query("select public.enqueue_social($1,'instagram',now())", [listing]);
+    await pg.exec("reset role; set role service_role");
+    const claimed = await pg.query("select * from public.claim_social_job('facebook')");
+    assert.equal(claimed.rows[0].state,'claimed');
+    assert.deepEqual((await pg.query("select * from public.claim_social_job('facebook')")).rows, []);
+    await actAs(seller);
+    await pg.query('delete from public.listing_social_consents where listing_id=$1', [listing]);
+    await pg.exec("reset role; set role service_role");
+    assert.deepEqual((await pg.query("select * from public.claim_social_job('instagram')")).rows, []);
+    await pg.exec("reset role");
+    assert.equal((await pg.query("select state from public.social_queue where channel='instagram'")).rows[0].state,'cancelled');
+    await actAs(seller);
+    await pg.query('delete from public.user_blocks where blocked_id=$1', [buyer]);
+    const requestId = '00000000-0000-0000-0000-000000000022';
+    const reserve = "select (public.reserve_sandbox_order($1,$2,'in_person')).*";
+    await actAs(buyer);
+    await assert.rejects(pg.query(reserve, [listing,requestId]), /disabilitati/);
+    await pg.exec('reset role; update public.commercial_settings set sandbox_orders_enabled=true');
+    await actAs(buyer);
+    const order = (await pg.query(reserve, [listing,requestId])).rows[0];
+    assert.equal(order.total_cents,1120);
+    assert.equal((await pg.query(reserve, [listing,requestId])).rows[0].id,order.id);
+    await assert.rejects(pg.query("select public.record_sandbox_payment($1,'evt_fake','paid','pi_fake',1120,'eur')",[order.id]), /permission denied/);
+    await actAs(outsider);
+    await pg.exec("select set_config('request.jwt.claim.aal','aal1',false)");
+    assert.deepEqual((await pg.query('select * from public.sandbox_orders')).rows,[]);
+    await assert.rejects(pg.query(reserve,[listing,'00000000-0000-0000-0000-000000000023']), /unique constraint/);
+    await actAs(seller);
+    await assert.rejects(pg.query("select public.close_listing($1,'sold')",[listing]), /ordine di prova/);
+    await pg.exec('reset role; set role service_role');
+    const capture = "select public.record_sandbox_payment($1,'evt_fixture','paid','pi_fixture',$2,'eur')";
+    await assert.rejects(pg.query(capture,[order.id,1100]), /non coerente/);
+    await pg.query(capture,[order.id,1120]);
+    await pg.query(capture,[order.id,1120]);
+    await actAs(seller);
+    await assert.rejects(pg.query('select public.confirm_sandbox_receipt($1)',[order.id]), /non disponibile/);
+    await actAs(buyer);
+    await pg.query('select public.confirm_sandbox_receipt($1)',[order.id]);
+    assert.equal((await pg.query('select state from public.sandbox_orders')).rows[0].state,'received');
   } finally {
     await pg.close();
   }

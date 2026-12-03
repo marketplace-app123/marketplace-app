@@ -1,14 +1,18 @@
 import React, { useEffect, useRef, useState } from 'react';
-import { AppState, Image, Linking, Platform, Pressable, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
+import { AppState, Image, Linking, Platform, Pressable, ScrollView, Share, StyleSheet, Text, TextInput, View } from 'react-native';
 import { SafeAreaProvider, SafeAreaView } from 'react-native-safe-area-context';
 import * as ExpoLinking from 'expo-linking';
 import * as ImagePicker from 'expo-image-picker';
 import AdminPanel from './src/AdminPanel';
+import Offers from './src/Offers';
+import SandboxCheckout, { sandboxCheckoutAvailable } from './src/SandboxCheckout';
 import { db, result } from './src/supabase';
 import { categories, listingInput, parsePrice } from './src/market-rules.mjs';
 
 const website = 'https://www.eventiefiere.com';
 const oldMarket = 'https://marketplace.eventiefiere.com';
+const publicMarketOrigin = process.env.EXPO_PUBLIC_MARKET_ORIGIN;
+const listingIdPattern = /^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/i;
 const red = '#b91d32';
 const tabs = ['Home', 'Preferiti', 'Vendi', 'Chat', 'Profilo'];
 const kinds = { sale: 'Vendo', wanted: 'Cerco', lot: 'Lotto' };
@@ -86,11 +90,14 @@ function Marketplace() {
   const [more, setMore] = useState(false);
   const [detail, setDetail] = useState(null);
   const [detailPhotos, setDetailPhotos] = useState([]);
+  const [storefront, setStorefront] = useState(null);
   const [favorites, setFavorites] = useState([]);
   const [own, setOwn] = useState([]);
   const [form, setForm] = useState(emptyListing);
   const [editing, setEditing] = useState(null);
   const [pickedPhotos, setPickedPhotos] = useState([]);
+  const [socialConsent, setSocialConsent] = useState(false);
+  const [privacyConfirm, setPrivacyConfirm] = useState(false);
   const [conversations, setConversations] = useState([]);
   const [conversation, setConversation] = useState(null);
   const [messages, setMessages] = useState([]);
@@ -150,6 +157,8 @@ function Marketplace() {
     setEditing(null);
     setForm(emptyListing);
     setPickedPhotos([]);
+    setSocialConsent(false);
+    setPrivacyConfirm(false);
     if (!user) return;
     let active = true;
     result(db.from('profiles').select('*').eq('id', user).maybeSingle()).then(data => {
@@ -179,7 +188,17 @@ function Marketplace() {
   }
 
   useEffect(() => {
-    if (db) run(() => catalogPage(emptyFilters, 0));
+    if (!db) return;
+    run(async () => {
+      await catalogPage(emptyFilters, 0);
+      if (Platform.OS !== 'web') return;
+      const listingId = new URL(globalThis.location.href).searchParams.get('annuncio');
+      if (!listingId || !listingIdPattern.test(listingId)) return;
+      const record = await result(db.from('listings').select('*').eq('id', listingId).eq('status', 'active').maybeSingle());
+      if (!record) { setNotice('Questo annuncio non è disponibile.'); return; }
+      setDetail(record);
+      setDetailPhotos(await photosFor(record.id));
+    });
   }, []);
 
   async function loadOwn() {
@@ -193,12 +212,13 @@ function Marketplace() {
   }
 
   async function loadConversations() {
-    setConversations(await result(db.from('conversations').select('id,buyer_id,seller_id,listings(title)')
+    setConversations(await result(db.from('conversations').select('id,buyer_id,seller_id,listings(title,kind)')
       .order('id').limit(100)));
   }
 
   function go(next) {
     setDetail(null);
+    setStorefront(null);
     setConversation(null);
     setNotice('');
     setTab(next);
@@ -215,11 +235,35 @@ function Marketplace() {
     await run(async () => { setDetailPhotos(await photosFor(item.id)); });
   }
 
-  async function openConversation(id, recipient) {
+  async function openStorefront(id) {
+    const [seller, listings] = await Promise.all([
+      result(db.from('profiles').select('display_name,seller_type').eq('id', id).single()),
+      result(db.from('listings').select('*').eq('seller_id', id).eq('status', 'active')
+        .order('created_at', { ascending: false }).limit(50)),
+    ]);
+    setStorefront({ seller, listings });
+    setDetail(null);
+  }
+
+  async function shareListing(item) {
+    const origin = publicMarketOrigin || (Platform.OS === 'web' ? globalThis.location.origin : null);
+    if (!origin) throw new Error('Il collegamento pubblico del marketplace non è ancora configurato.');
+    const url = new URL('/', origin);
+    url.searchParams.set('annuncio', item.id);
+    if (Platform.OS === 'web') {
+      if (globalThis.navigator.share) await globalThis.navigator.share({ title: item.title, url: url.href });
+      else {
+        await globalThis.navigator.clipboard.writeText(url.href);
+        setNotice('Link copiato.');
+      }
+    } else await Share.share({ title: item.title, message: item.title + ' ' + url.href });
+  }
+
+  async function openConversation(id, recipient, kind) {
     const data = await result(db.from('messages').select('*').eq('conversation_id', id)
       .order('created_at', { ascending: false }).order('id', { ascending: false }).limit(100));
     setMessages(data.reverse());
-    setConversation({ id, recipient });
+    setConversation({ id, recipient, kind });
   }
 
   async function submitAccount() {
@@ -287,16 +331,26 @@ function Marketplace() {
       setEditing({ id, uploaded });
       setPickedPhotos(previous => previous.slice(1));
     }
+    if (socialConsent) {
+      await result(db.from('listing_social_consents').upsert({ listing_id: id }, { ignoreDuplicates: true }));
+    } else {
+      await result(db.from('listing_social_consents').delete().eq('listing_id', id));
+    }
     setForm(emptyListing);
     setEditing(null);
     setPickedPhotos([]);
+    setSocialConsent(false);
     setNotice('Annuncio salvato e inviato in moderazione.');
   }
 
   async function edit(item) {
     setForm({ title: item.title, description: item.description, city: item.city,
       price: (item.price_cents / 100).toFixed(2), category: item.category, kind: item.kind });
-    const photos = await result(db.storage.from('listing-photos').list(item.id, { limit: 6 }));
+    const [photos, consent] = await Promise.all([
+      result(db.storage.from('listing-photos').list(item.id, { limit: 6 })),
+      result(db.from('listing_social_consents').select('listing_id').eq('listing_id', item.id).maybeSingle()),
+    ]);
+    setSocialConsent(Boolean(consent));
     const lastSlot = Math.max(0, ...photos.filter(photo => photo.id).map(photo => Number(photo.name) || 0));
     setEditing({ id: item.id, uploaded: lastSlot });
     setPickedPhotos([]);
@@ -311,25 +365,33 @@ function Marketplace() {
 
   return <SafeAreaView style={s.root}>
     <View style={s.header}><View style={s.headerInside}>
-      <Text accessibilityRole="header" style={s.brand}>EVENTI E FIERE <Text style={s.market}>MARKET</Text></Text>
-      <Button quiet label="Fiere e prenotazioni" onPress={() => link(website)} />
+      <View style={s.brandLockup}>
+        <Image source={require('./assets/market-brand.png')} style={s.brandIcon} accessibilityIgnoresInvertColors />
+        <Text accessibilityRole="header" style={s.brand}>EVENTI E FIERE <Text style={s.market}>MARKET</Text></Text>
+      </View>
+      <Button quiet label="Fiere e prenotazioni" onPress={() => link(website + "/#eventi")} />
     </View></View>
     <ScrollView keyboardShouldPersistTaps="handled" contentContainerStyle={s.body}>
       {notice ? <Text accessibilityLiveRegion="polite" style={s.notice}>{notice}</Text> : null}
       {!db && <Text style={s.notice}>Ambiente di sviluppo. Per attivare account e annunci, configura Supabase.</Text>}
       {tab === 'Profilo' && adminOpen && canAdmin ? <AdminPanel Button={Button} Field={Field} styles={s}
         run={run} busy={busy} photosFor={photosFor} onClose={() => setAdminOpen(false)} /> : detail ? <>
-        <Button quiet label="Torna agli annunci" onPress={() => setDetail(null)} />
+        <Button quiet label={storefront ? "Torna alla vetrina" : "Torna agli annunci"} onPress={() => setDetail(null)} />
         <Text style={s.hero}>{detail.title}</Text>
         <Text style={s.price}>{euro.format(detail.price_cents / 100)}</Text>
         <Text style={s.meta}>{kinds[detail.kind]} · {detail.category} · {detail.city}</Text>
         <ScrollView horizontal>{detailPhotos.map(uri => <Image key={uri} source={{ uri }} style={s.detailImage} />)}</ScrollView>
         <Text style={s.copy}>{detail.description}</Text>
+        <View style={s.row}>
+          <Button quiet disabled={busy} label="Vetrina del venditore" onPress={() => run(() => openStorefront(detail.seller_id))} />
+          {(Platform.OS === 'web' || publicMarketOrigin) && <Button quiet disabled={busy}
+            label="Condividi annuncio" onPress={() => run(() => shareListing(detail))} />}
+        </View>
         {profile ? <>
           {detail.seller_id !== user && <>
             <Button disabled={busy} label="Scrivi al venditore" onPress={() => run(async () => {
               const id = await result(db.rpc('start_conversation', { listing_uuid: detail.id }));
-              await openConversation(id, detail.seller_id);
+              await openConversation(id, detail.seller_id, detail.kind);
               setDetail(null);
               setTab('Chat');
             })} />
@@ -349,7 +411,15 @@ function Marketplace() {
                 setNotice('Annuncio aggiunto ai preferiti.');
               }
             })} />
+          {sandboxCheckoutAvailable && detail.seller_id !== user && detail.kind !== 'wanted' && detail.price_cents > 0 &&
+            <SandboxCheckout key={detail.id} listing={detail.id} Button={Button} Choices={Choices} styles={s} run={run} busy={busy} />}
           <Field label="Motivo della segnalazione" value={report} onChangeText={setReport} maxLength={500} />
+          {detail.seller_id !== user && <Button quiet disabled={busy || report.trim().length < 5} label="Segnala venditore"
+            onPress={() => run(async () => {
+              await result(db.from('reports').insert({ reported_user_id: detail.seller_id, reason: report.trim() }));
+              setReport('');
+              setNotice('Segnalazione inviata.');
+            })} />}
           <Button quiet disabled={busy || report.trim().length < 5} label="Segnala annuncio"
             onPress={() => run(async () => {
               await result(db.from('reports').insert({ listing_id: detail.id, reason: report.trim() }));
@@ -357,6 +427,11 @@ function Marketplace() {
               setNotice('Segnalazione inviata.');
             })} />
         </> : requireProfile()}
+      </> : storefront ? <>
+        <Button quiet label="Torna al catalogo" onPress={() => go('Home')} />
+        <Text style={s.hero}>{storefront.seller.display_name}</Text>
+        <Text>{storefront.seller.seller_type === 'professional' ? 'Venditore professionale' : 'Venditore privato'}</Text>
+        {storefront.listings.map(item => <Listing key={item.id} item={item} onOpen={() => openListing(item)} />)}
       </> : tab === 'Home' ? <>
         <View style={s.heroPanel}><Text style={s.hero}>Il mercatino che non chiude mai.</Text>
           <Text style={s.copy}>Compra, vendi e scopri le prossime fiere.</Text></View>
@@ -394,9 +469,11 @@ function Marketplace() {
           </Pressable>)}</View>
           {(!editing || editing.uploaded < 6) && <Button quiet disabled={busy || pickedPhotos.length + (editing?.uploaded || 0) >= 6}
             label="Aggiungi foto" onPress={() => run(choosePhotos)} />}
-          <Button disabled={busy} label="Invia in moderazione" onPress={() => run(saveListing)} />
+          <Button quiet disabled={busy} label={socialConsent ? 'Consenso social concesso · revoca' : 'Consenti la promozione sui social'}
+            onPress={() => setSocialConsent(!socialConsent)} />
+          <Button disabled={busy} label="Invia in moderazione"  onPress={() => run(saveListing)} />
           {editing && <Button quiet disabled={busy} label="Inizia un nuovo annuncio" onPress={() => {
-            setEditing(null); setForm(emptyListing); setPickedPhotos([]);
+            setEditing(null); setForm(emptyListing); setPickedPhotos([]); setSocialConsent(false);
           }} />}
         </View>}
       </> : tab === 'Preferiti' ? <>
@@ -410,7 +487,9 @@ function Marketplace() {
         {!profile ? requireProfile() : conversation ? <>
           <Button quiet label="Tutte le conversazioni" onPress={() => go('Chat')} />
           <Button quiet label="Aggiorna messaggi" disabled={busy}
-            onPress={() => run(() => openConversation(conversation.id, conversation.recipient))} />
+            onPress={() => run(() => openConversation(conversation.id, conversation.recipient, conversation.kind))} />
+          {conversation.kind && conversation.kind !== 'wanted' && <Offers key={conversation.id} conversation={conversation}
+            user={user} Button={Button} Field={Field} styles={s} run={run} busy={busy} />}
           {messages.map(item => <View key={item.id} style={s.card}>
             <Text style={s.meta}>{item.sender_id === user ? 'Tu' : 'Interlocutore'}</Text>
             <Text>{item.body}</Text>
@@ -419,11 +498,11 @@ function Marketplace() {
           <Button disabled={busy || !message.trim()} label="Invia" onPress={() => run(async () => {
             await result(db.rpc('send_message', { conversation_uuid: conversation.id, message_body: message }));
             setMessage('');
-            await openConversation(conversation.id, conversation.recipient);
+            await openConversation(conversation.id, conversation.recipient, conversation.kind);
           })} />
         </> : conversations.length ? conversations.map(item => <Button quiet key={item.id}
           label={item.listings?.title || 'Conversazione'} disabled={busy}
-          onPress={() => run(() => openConversation(item.id, item.buyer_id === user ? item.seller_id : item.buyer_id))} />)
+          onPress={() => run(() => openConversation(item.id, item.buyer_id === user ? item.seller_id : item.buyer_id, item.listings?.kind))} />)
           : <Text>Apri un annuncio per contattare il venditore.</Text>}
       </> : <>
         <Text style={s.hero}>Profilo</Text>
@@ -447,6 +526,25 @@ function Marketplace() {
             })} />
           </View>
           {profile && <>
+            <View style={s.card}>
+              <Text style={s.heading}>Dati personali</Text>
+              <Button quiet disabled={busy} label="Richiedi l’esportazione dei dati" onPress={() => run(async () => {
+                await result(db.from('privacy_requests').insert({ kind: 'export' }));
+                setNotice('Richiesta di esportazione registrata.');
+              })} />
+              <Button quiet disabled={busy} label="Richiedi l’eliminazione dell’account" onPress={() => setPrivacyConfirm(true)} />
+              {privacyConfirm && <>
+                <Text>La richiesta sarà verificata prima di intervenire sul tuo account.</Text>
+                <View style={s.row}>
+                  <Button quiet label="Annulla" onPress={() => setPrivacyConfirm(false)} />
+                  <Button disabled={busy} label="Conferma richiesta" onPress={() => run(async () => {
+                    await result(db.from('privacy_requests').insert({ kind: 'deletion' }));
+                    setPrivacyConfirm(false);
+                    setNotice('Richiesta di eliminazione registrata.');
+                  })} />
+                </View>
+              </>}
+            </View>
             <Text style={s.heading}>I tuoi annunci</Text>
             <Button quiet label="Aggiorna i tuoi annunci" disabled={busy} onPress={() => run(loadOwn)} />
             {own.map(item => <View style={s.card} key={item.id}>
@@ -482,7 +580,9 @@ const s = StyleSheet.create({
   header: { backgroundColor: '#fff', borderBottomWidth: 1, borderColor: '#eaddd8' },
   headerInside: { width: '100%', maxWidth: 900, alignSelf: 'center', padding: 14, gap: 8,
     flexDirection: 'row', flexWrap: 'wrap', justifyContent: 'space-between', alignItems: 'center' },
-  brand: { color: red, fontSize: 20, fontWeight: '900' },
+  brandLockup: { flexDirection: 'row', alignItems: 'center', gap: 9 },
+  brandIcon: { width: 35, height: 35, borderRadius: 9 },
+  brand: { color: red, fontSize: 19, fontWeight: '900' },
   market: { color: '#28201f' },
   body: { padding: 16, paddingBottom: 32, gap: 16, width: '100%', maxWidth: 900, alignSelf: 'center' },
   heroPanel: { padding: 24, gap: 10, borderRadius: 22, backgroundColor: '#f7e5df' },

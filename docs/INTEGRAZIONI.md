@@ -1,0 +1,42 @@
+# Integrazioni e abilitazioni
+
+## Pagamenti
+
+| Fornitore | Funzioni da valutare | Prima verifica in Italia |
+| --- | --- | --- |
+| Stripe Connect | Checkout ospitato, onboarding, addebiti e trasferimenti separati, rimborsi e storni | Confermare piattaforma italiana, responsabilità per saldi negativi e contestazioni, tempistiche e tariffa effettiva. |
+| Mangopay | Wallet gestiti dal fornitore, KYC/KYB, payout e ambienti sandbox | Chiedere preventivo, termini per wallet e versamenti, tempi KYC e accordo sul ruolo della piattaforma. |
+
+Fonti: [Stripe Connect](https://docs.stripe.com/connect/separate-charges-and-transfers), [Rimborsi e storni Stripe](https://docs.stripe.com/api/transfer_reversals), [Wallet Mangopay](https://docs.mangopay.com/guides/e-wallet-system), [Sandbox Mangopay](https://docs.mangopay.com/testing).
+
+`backend/payments/stripe-sandbox.mjs` prepara una sessione Checkout esclusivamente con chiavi di test, calcola il totale e verifica la firma delle notifiche. Le verifiche attuali usano risposte simulate del provider. Per collegarlo a HTTP, risolvere l'ordine e gli importi nel database, autenticare l'acquirente e riservare atomicamente l'articolo. Registrare gli ID eventi in modo univoco nella transazione che aggiorna lo stato. Il reindirizzamento del browser non è prova di pagamento. Testare checkout, eventi duplicati/fuori ordine, scadenze, ricezione, reclami, rimborsi e trasferimenti con un account di test.
+
+## Spedizioni
+
+| Candidato | Evidenza | Collaudo richiesto |
+| --- | --- | --- |
+| Sendcloud | API di creazione spedizione e punti di ritiro, operatività dall'Italia, tariffe interrogabili | Verificare disponibilità contrattuale di Poste, InPost, BRT e GLS, QR, ritorni e assicurazione; BRT può richiedere attivazione. |
+| ShippyPro | Tariffe da contratti, etichette multi-corriere e tracking | Confrontare contratti esistenti, punti di ritiro, costi ed SLA applicabili ai volumi attesi. |
+| Packlink PRO | Candidato per comparazione di prezzi | Chiedere accesso di sviluppo, limiti API, tariffe e corrieri effettivamente supportati. |
+
+Fonti: [Sendcloud Italia](https://support.sendcloud.com/hc/it/articles/360024967012-Documentazione-API), [Tariffe Sendcloud](https://www.sendcloud.com/pricing/), [Tariffe per corriere](https://support.sendcloud.com/hc/en-gb/articles/18921311800465-How-to-view-shipping-and-return-prices-per-carrier-in-the-panel), [ShippyPro API](https://www.shippypro.com/en/api), [Packlink PRO](https://pro.packlink.it/).
+
+Richiedere preventivi per le stesse tratte e fasce di peso, includendo supplementi, IVA quando applicabile, ritiro, reso, smarrimento e danno. Il ritiro a mano e in fiera è un flusso distinto con luogo, fascia oraria e conferma esplicita.
+
+## Social
+
+La coda SQL accetta solo annunci attivi e con consenso. Il claim è riservato al ruolo di servizio e ricontrolla lo stato prima di consegnare un lavoro. Prima di ogni pubblicazione ricontrollare il consenso, applicare quote, regole editoriali e finestre per canale, e riconciliare gli ID esterni in caso di timeout. I nuovi scenari Make devono essere separati dagli scenari già attivi.
+
+Il renderer locale produce MP4 H.264 verticale. Eseguire `node scripts/promo-video.mjs manifest.json video.mp4` con FFmpeg e drawtext. Il manifesto accetta `status`, `socialConsent`, `expiresAt` facoltativo, `title`, `priceCents`, `logo`, `photos` e, facoltativamente, `music` con `musicLicenseConfirmed`. Usare un'opera autorizzata per gli specifici canali del progetto.
+
+Richiedere account e autorizzazioni per Meta, TikTok Content Posting API e YouTube Data API prima di collegare la pubblicazione. Conservare segreti e credenziali esclusivamente lato server.
+
+## IA
+
+Predisporre elaborazione solo su richiesta, upload minimizzati, limiti giornalieri e revoca delle chiavi. Restituire campi strutturati modificabili e indicare quando i dettagli visivi o il prezzo sono incerti. Per le immagini duplicate, eseguire hash di contenuto e confronto percettivo in una coda di moderazione. I risultati automatici richiedono revisione nei casi dubbi.
+
+## Configurazione checkout di prova
+
+Il backend di prova si avvia con `node backend/payments/server.mjs`, dietro un proxy TLS dedicato. Configurare lato server `MARKET_SUPABASE_URL`, `MARKET_SUPABASE_PUBLISHABLE_KEY`, `MARKET_SUPABASE_SERVICE_KEY`, `MARKET_STRIPE_TEST_KEY`, `MARKET_STRIPE_WEBHOOK_SECRET` e `MARKET_CHECKOUT_RETURN_ORIGIN`. Il webhook Stripe di prova punta a `/webhook`; la richiesta dell'app usa `/checkout`. Il frontend scopre il backend attraverso `EXPO_PUBLIC_SANDBOX_CHECKOUT_URL`. Abilitare `commercial_settings.sandbox_orders_enabled` esclusivamente nel database di collaudo.
+
+Il database congela gli importi e riserva una sola copia dell'articolo, accetta eventi idempotenti dal ruolo di servizio e permette al solo acquirente di confermare la ricezione. Il frontend mostra il totale prima di aprire il checkout di prova. Restano da collaudare account, provider, tracking, rilascio, contestazioni, rimborsi parziali e scadenze/riconciliazioni in condizioni operative. Usare il ritiro di persona o in fiera per questo incremento. L'adattatore prepara soltanto sessioni di pagamento in sandbox.

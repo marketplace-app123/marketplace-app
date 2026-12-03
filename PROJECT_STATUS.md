@@ -36,3 +36,14 @@ Progetto Supabase di sviluppo e distribuzione email, Expo/EAS, account store, sa
 - Le impostazioni commerciali sono persistite e modificabili. Erogazione delle promozioni, addebiti, abbonamenti, quote consumabili e pagamenti degli store sono da integrare.
 - Preventivare e collaudare pagamenti e spedizioni. Nessun movimento di denaro è attivo.
 - IA, automazioni di pubblicazione, video promozionali, collegamenti Make, statistiche visite/conversioni/ricavi, procedure privacy, materiali di lancio, test fisici e pubblicazione sugli store sono ancora aperti.
+
+## Incremento 2
+
+- Chat con offerte, controfferte, accettazione, rifiuto e ritiro. Autorizzazioni e concorrenza protette tramite RLS, blocco delle righe e unicità dell'offerta aperta.
+- Vetrine venditore, link condivisibili, segnalazione del venditore, richieste privacy e consenso esplicito alla promozione social.
+- Coda SQL per canale, con controllo dello stato e del consenso al momento del claim. Renderer verticale FFmpeg collaudato con video MP4 H.264 da 1080 × 1920. Programmazione editoriale e pubblicazione esterna da integrare.
+- Ordini di prova con blocco dell'articolo, preventivo, ritiro a mano o in fiera, checkout Stripe di test, verifica firme, idempotenza, ricezione e registrazione di alcuni eventi di rimborso o contestazione. DB e provider simulato verificati. Servizio di prova e pagamenti disabilitati nella preview. Rilascio fondi, spedizioni, storico utente e connessione a Stripe effettiva restano aperti.
+- Icona ufficiale EF recuperata dal manifest web di Eventi e Fiere. Beta isolata con propri identificativi e schema URL. Il nuovo identificativo iOS di produzione è provvisorio fino al controllo su App Store Connect. Android di produzione mantiene l'identificativo esistente.
+- Verificati in Chromium navigazione e avvio offline della PWA a 390 e 1280 pixel. L'audit npm di produzione segnala tre voci moderate, ricondotte alla catena Expo/fingerprint/minimatch, senza voci elevate o critiche. Il ramo del pacchetto incluso in Expo non ha disponibile la versione corretta proposta.
+- Tentato avvio dello stack Supabase completo in Docker. Il daemon ha esaurito lo spazio durante la registrazione delle immagini. I test SQL usano PostgreSQL integrato con schemi Auth/Storage simulati. Verifiche API Auth, Storage, OTP e flussi Stripe devono essere ripetute con servizi effettivi.
+- Schede fornitori, bozza per la revisione legale e piano di lancio in `docs/`. QR definitivo, locandine di distribuzione e screenshot store richiedono un indirizzo stabile e build beta.
