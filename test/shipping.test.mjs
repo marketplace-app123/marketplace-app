@@ -7,6 +7,13 @@ test('quotes use Italian CAP, package measurements and authoritative EUR totals'
   const result = sendcloud({
     apiKey: 'fixture', apiSecret: 'example',
     request: async (target, spec) => {
+      if (target.pathname.endsWith('/service-points')) {
+        assert.equal(target.searchParams.get('address_postal_code'),'00144');
+        return Response.json({ data:{ results:[
+          { id:12345, address:{ country_code:'IT' }, carrier:{ code:'mio-corriere' } },
+          { id:12346, is_expired:true, address:{ country_code:'IT' } },
+        ] } });
+      }
       assert.equal(target.href,'https://panel.sendcloud.sc/api/v3/shipping-options');
       assert.equal(spec.method,'POST');
       const body = JSON.parse(spec.body);
@@ -35,6 +42,9 @@ test('quotes use Italian CAP, package measurements and authoritative EUR totals'
   assert.deepEqual((await result.rates({ ...input,delivery:'home' })).map(item => item.id),['A','B']);
   await assert.rejects(result.rates({ ...input,toPostalCode:'144' }),/CAP/);
   await assert.rejects(result.rates({ ...input,servicePointId:null }),/ritiro/);
+  await assert.rejects(result.rates({ ...input,servicePointId:'12346' }),/non disponibile/);
+  await assert.rejects(result.rates({ ...input,servicePointId:'99999' }),/non disponibile/);
+
 });
 
 test('pickup search skips expired points and tracking discards private provider fields', async () => {

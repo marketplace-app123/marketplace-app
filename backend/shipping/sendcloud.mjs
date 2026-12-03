@@ -59,6 +59,22 @@ export function sendcloud({ apiKey, apiSecret, request = fetch }) {
     return response.json();
   }
 
+  async function servicePoints({ postal, carriers = [] }) {
+    if (!Array.isArray(carriers) || carriers.length > 12 || carriers.some(code => typeof code !== 'string' || !carrierPattern.test(code))) {
+      throw new ShippingInputError('Elenco corrieri non valido.');
+    }
+    const params = new URLSearchParams({ country_code: 'IT', address_postal_code: postalCode(postal), limit: '20' });
+    if (carriers.length) carriers.forEach(code => params.append('carrier_code',code));
+    else params.set('use_integration_carriers','true');
+    const { data } = await call('service-points?' + params);
+    return (data?.results ?? [])
+      .filter(point => /^\d{1,20}$/.test(String(point.id ?? '')) && !point.is_expired && point.address?.country_code === 'IT')
+      .map(point => ({
+        id: String(point.id), name: point.name, carrier: point.carrier?.code,
+        type: point.general_shop_type, address: point.address, position: point.position,
+      }));
+  }
+
   return {
     async rates({ fromPostalCode, toPostalCode, packages, delivery, servicePointId }) {
       if (!Array.isArray(packages) || packages.length < 1 || packages.length > 6 ||
@@ -66,33 +82,30 @@ export function sendcloud({ apiKey, apiSecret, request = fetch }) {
       if (delivery === 'pickup' && !/^\d{1,20}$/.test(String(servicePointId ?? ''))) {
         throw new ShippingInputError('Seleziona un punto di ritiro.');
       }
+      const originPostal = postalCode(fromPostalCode);
+      const destinationPostal = postalCode(toPostalCode);
+      const parcels = packages.map(parcel);
+      const point = delivery === 'pickup'
+        ? (await servicePoints({ postal: destinationPostal })).find(item => item.id === String(servicePointId))
+        : null;
+      if (delivery === 'pickup' && !point) {
+        throw new ShippingInputError('Punto di ritiro non disponibile. Ripeti la ricerca.');
+      }
       const body = {
-        from_address: { country_code: 'IT', postal_code: postalCode(fromPostalCode) },
-        to_address: { country_code: 'IT', postal_code: postalCode(toPostalCode) },
-        parcels: packages.map(parcel),
+        from_address: { country_code: 'IT', postal_code: originPostal },
+        to_address: { country_code: 'IT', postal_code: destinationPostal },
+        parcels,
         functionalities: { last_mile: deliveryType[delivery] },
         calculate_quotes: true,
         ...(delivery === 'pickup' && { to_service_point: { id: String(servicePointId) } }),
       };
       const { data } = await call('shipping-options', { method: 'POST', body });
-      return (data ?? []).map(item => quote(item, delivery)).filter(Boolean).sort((a,b) => a.cents - b.cents);
+      return (data ?? []).map(item => quote(item, delivery))
+        .filter(rate => rate && (!point?.carrier || point.carrier === rate.carrier))
+        .sort((a,b) => a.cents - b.cents);
     },
 
-    async servicePoints({ postal, carriers = [] }) {
-      if (!Array.isArray(carriers) || carriers.length > 12 || carriers.some(code => typeof code !== 'string' || !carrierPattern.test(code))) {
-        throw new ShippingInputError('Elenco corrieri non valido.');
-      }
-      const params = new URLSearchParams({ country_code: 'IT', address_postal_code: postalCode(postal), limit: '20' });
-      if (carriers.length) carriers.forEach(code => params.append('carrier_code',code));
-      else params.set('use_integration_carriers','true');
-      const { data } = await call('service-points?' + params);
-      return (data?.results ?? [])
-        .filter(point => !point.is_expired && point.address?.country_code === 'IT')
-        .map(point => ({
-          id: String(point.id), name: point.name, carrier: point.carrier?.code,
-          type: point.general_shop_type, address: point.address, position: point.position,
-        }));
-    },
+    servicePoints,
 
     async tracking(trackingCode) {
       if (typeof trackingCode !== 'string' || !/^[a-z0-9][a-z0-9 ._-]{0,79}$/i.test(trackingCode)) {

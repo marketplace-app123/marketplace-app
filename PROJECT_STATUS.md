@@ -47,6 +47,8 @@
 
 - La build di prova consente al venditore di salvare CAP di partenza, peso e dimensioni del pacco dal proprio annuncio. La migrazione 021 convalida i dati e riserva lettura e modifica al venditore, oltre alla lettura di servizio. Dalla migrazione 022 il checkout usa questi dati per il preventivo e rifiuta i preventivi precedenti a una modifica del pacco. I test HTTP verificano che i dati inviati dall’acquirente non sovrascrivano la scheda del venditore.
 
+- Prima di chiedere una tariffa per il ritiro, il backend verifica che il punto sia presente tra i risultati Sendcloud per il CAP cercato e filtra i servizi incompatibili quando il corriere è identificato. Verifica eseguita con risultati Sendcloud simulati.
+
 ## Risultati di collaudo
 
 - Test offline: PostgreSQL integrato per migrazioni/RLS, MFA, finestre commerciali, moderazione, chat, offerte, coda social e ordini; test Node per centesimi, idempotenza e firme.
