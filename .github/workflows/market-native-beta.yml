@@ -11,6 +11,9 @@ on:
       - src/**
       - package*.json
       - .github/workflows/market-native-beta.yml
+concurrency:
+  group: market-native-beta-${{ github.ref }}
+  cancel-in-progress: false
 permissions:
   contents: read
 env:
