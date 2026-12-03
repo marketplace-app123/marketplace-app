@@ -59,7 +59,13 @@ jobs:
       - run: npx expo prebuild --platform ios --no-install
       - name: Install native dependencies
         working-directory: ios
-        run: pod install
+        run: |
+          if pod install; then exit 0; fi
+          sleep 5
+          if pod install; then exit 0; fi
+          export RCT_USE_PREBUILT_RNCORE=0 RCT_USE_RN_DEP=0
+          printf 'RCT_USE_PREBUILT_RNCORE=0\nRCT_USE_RN_DEP=0\n' >> "$GITHUB_ENV"
+          pod install
       - name: Compile and package a simulator build
         working-directory: ios
         run: |
