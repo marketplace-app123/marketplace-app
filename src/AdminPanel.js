@@ -26,19 +26,22 @@ export default function AdminPanel({ Button, Field, styles: s, run, busy, onClos
   const [preview, setPreview] = useState(null);
   const [attendance, setAttendance] = useState({ seller: '', event: '', date: '' });
   const [attendanceNotice, setAttendanceNotice] = useState('');
+  const [disputes, setDisputes] = useState([]);
   const [privacy, setPrivacy] = useState([]);
 
   async function load() {
     const allowed = await result(db.rpc('is_market_admin'));
     setAuthorized(allowed);
     if (!allowed) return;
-    const [stats, policy, prices, queue, flags, privacyQueue] = await Promise.all([
+    const [stats, policy, prices, queue, flags, privacyQueue, cases] = await Promise.all([
       result(db.rpc('market_admin_counts')),
       result(db.from('commercial_settings').select('*').single()),
       result(db.from('promotion_prices').select('*').order('code')),
       result(db.from('listings').select('*').eq('status', 'pending').order('created_at').limit(50)),
       result(db.from('reports').select('*').order('created_at', { ascending: false }).limit(50)),
       result(db.from('privacy_requests').select('*').in('state', ['open', 'processing']).order('created_at').limit(50)),
+      result(db.from('sandbox_buyer_disputes').select('order_id,reason,created_at,sandbox_orders(state)')
+        .order('created_at', { ascending: false }).limit(50)),
     ]);
     setCounts(stats);
     setSettings(policy);
@@ -46,6 +49,7 @@ export default function AdminPanel({ Button, Field, styles: s, run, busy, onClos
     setListings(queue);
     setReports(flags);
     setPrivacy(privacyQueue);
+    setDisputes(cases);
   }
 
   useEffect(() => { run(load); }, []);
@@ -110,6 +114,14 @@ export default function AdminPanel({ Button, Field, styles: s, run, busy, onClos
       {!reports.length && <Text>Nessuna segnalazione.</Text>}
       {reports.map(report => <View style={s.card} key={report.id}>
         <Text>{report.reason}</Text><Text selectable>{report.listing_id || report.reported_user_id}</Text>
+      </View>)}
+      <Text style={s.heading}>Contestazioni degli acquisti di prova</Text>
+      {!disputes.length && <Text>Nessuna contestazione ricevuta.</Text>}
+      {disputes.map(item => <View style={s.card} key={item.order_id}>
+        <Text>{item.reason}</Text>
+        <Text selectable>Ordine {item.order_id}</Text>
+        <Text>{new Date(item.created_at).toLocaleDateString('it-IT')}</Text>
+        <Text>{item.sandbox_orders?.state === 'refunded' ? 'Rimborsato in sandbox' : 'Da esaminare'}</Text>
       </View>)}
       <View style={s.card}>
         <Text style={s.heading}>Presenze degli espositori</Text>

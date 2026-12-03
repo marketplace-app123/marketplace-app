@@ -51,6 +51,8 @@
 
 - Lo storico degli ordini di prova conserva il CAP di destinazione e identifica la consegna a domicilio o il punto di ritiro scelto, con il nome quando Sendcloud lo restituisce. La migrazione 023 recupera il CAP e il codice dei punti per gli ordini di prova precedenti.
 
+- Le contestazioni sandbox possono essere aperte dall’acquirente dopo il pagamento. Una volta confermata la ricezione, si applica il termine in ore salvato al checkout. La richiesta appare nel pannello con MFA e il motivo è visibile all’acquirente e agli amministratori verificati. La migrazione 024 ammette una contestazione per ordine, senza avviare rimborsi. Risoluzione, notifiche e regole operative restano da completare.
+
 ## Risultati di collaudo
 
 - Test offline: PostgreSQL integrato per migrazioni/RLS, MFA, finestre commerciali, moderazione, chat, offerte, coda social e ordini; test Node per centesimi, idempotenza e firme.

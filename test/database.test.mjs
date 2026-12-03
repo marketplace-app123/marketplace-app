@@ -292,6 +292,29 @@ test('migrations enforce ownership, moderation, chat visibility, blocking and pr
     assert.deepEqual((await pg.query('select * from public.sandbox_order_reviews')).rows,[]);
     await actAs(buyer);
     assert.equal((await pg.query('select state from public.sandbox_orders where listing_id=$1',[listing])).rows[0].state,'received');
+    const dispute = 'select public.open_sandbox_buyer_dispute($1,$2)';
+    const reason = 'Pacco non ricevuto';
+    await actAs(seller);
+    await assert.rejects(pg.query(dispute,[shipped.id,reason]), /non disponibile/);
+    await actAs(buyer);
+    await assert.rejects(pg.query(dispute,[shipped.id,'breve']), /caratteri/);
+    await pg.query(dispute,[shipped.id,reason]);
+    await pg.query(dispute,[shipped.id,reason]);
+    assert.deepEqual((await pg.query('select reason from public.sandbox_buyer_disputes')).rows,[{ reason }]);
+    await assert.rejects(pg.query('select public.confirm_sandbox_receipt($1)',[shipped.id]), /non disponibile/);
+    await actAs(seller);
+    assert.deepEqual((await pg.query('select reason from public.sandbox_buyer_disputes')).rows,[]);
+    await pg.exec("reset role; set role service_role");
+    await pg.query("select public.record_sandbox_payment($1,'evt_chargeback','disputed','pi_tracking',null,'eur')",[shipped.id]);
+    await pg.exec("reset role; update public.sandbox_orders set received_at=now()-interval '30 days' where id='"+order.id+"'");
+    await actAs(buyer);
+    await assert.rejects(pg.query(dispute,[order.id,reason]), /non disponibile/);
+    await actAs(outsider);
+    await pg.exec("select set_config('request.jwt.claim.aal','aal1',false)");
+    assert.deepEqual((await pg.query('select reason from public.sandbox_buyer_disputes')).rows,[]);
+    await pg.exec("select set_config('request.jwt.claim.aal','aal2',false)");
+    assert.deepEqual((await pg.query('select reason from public.sandbox_buyer_disputes')).rows,[{ reason }]);
+
   } finally {
     await pg.close();
   }

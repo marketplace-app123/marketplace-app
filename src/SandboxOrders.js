@@ -25,6 +25,21 @@ function ShipmentTracking({ order, user, Button, Field, run, busy, onUpdate }) {
   </View>;
 }
 
+function BuyerDispute({ order, Button, Field, run, busy, onUpdate }) {
+  const [open, setOpen] = useState(false);
+  const [reason, setReason] = useState('');
+  return open ? <View>
+    <Field label="Descrivi il problema" value={reason} onChangeText={setReason} multiline
+      maxLength={1000} editable={!busy} />
+    <Button label="Invia contestazione di prova" disabled={busy || reason.trim().length < 10}
+      onPress={() => run(async () => {
+        await result(db.rpc('open_sandbox_buyer_dispute', { order_uuid: order.id, dispute_reason: reason }));
+        await onUpdate();
+      })} />
+    <Button quiet label="Annulla" disabled={busy} onPress={() => setOpen(false)} />
+  </View> : <Button quiet label="Contesta ordine di prova" disabled={busy} onPress={() => setOpen(true)} />;
+}
+
 export default function SandboxOrders({ user, Button, Choices, Field, styles: s, run, busy }) {
   const [orders, setOrders] = useState([]);
   const [reviewOrder, setReviewOrder] = useState(null);
@@ -58,6 +73,9 @@ export default function SandboxOrders({ user, Button, Choices, Field, styles: s,
     {!orders.length && <Text>Nessun ordine di prova.</Text>}
     {orders.map(order => {
       const review = order.sandbox_order_reviews;
+      const canDispute = order.buyer_id === user && (order.state === 'paid' ||
+        (order.state === 'received' && order.received_at &&
+          Date.now() < Date.parse(order.received_at) + order.dispute_hours * 3600000));
       const canReview = order.buyer_id === user && order.received_at &&
         ['received', 'settled'].includes(order.state) && !review;
       return <View key={order.id} style={s.card}>
@@ -77,6 +95,8 @@ export default function SandboxOrders({ user, Button, Choices, Field, styles: s,
             await result(db.rpc('confirm_sandbox_receipt',{ order_uuid:order.id }));
             setOrders(await query());
           })} />}
+        {canDispute && <BuyerDispute order={order} Button={Button} Field={Field} run={run}
+          busy={busy} onUpdate={async () => setOrders(await query())} />}
         {review && <View>
           <Text style={s.label}>Recensione di prova · {review.rating}/5</Text>
           {review.comment ? <Text>{review.comment}</Text> : null}
