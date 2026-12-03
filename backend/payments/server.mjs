@@ -73,6 +73,17 @@ export function createSandboxServer({
     res.setHeader('Cache-Control', 'no-store');
     res.setHeader('Content-Type', 'application/json; charset=utf-8');
     const send = (status, data) => { res.writeHead(status); res.end(JSON.stringify(data)); };
+    if (req.url === '/health' && req.method === 'GET') return send(200, { status: 'ok' });
+    if (req.url === '/ready' && req.method === 'GET') {
+      try {
+        const { data, error } = await service.from('commercial_settings').select('sandbox_orders_enabled')
+          .eq('singleton', true).abortSignal(AbortSignal.timeout(3000)).single();
+        if (!error && data?.sandbox_orders_enabled === true) return send(200, { status: 'ready' });
+      } catch {
+        // Keep dependency details and credentials out of the public health response.
+      }
+      return send(503, { status: 'unavailable' });
+    }
     if (req.url === '/webhook' && req.method === 'POST') {
       let event;
       try {

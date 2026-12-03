@@ -116,3 +116,28 @@ test('checkout charges the shipping amount saved by the server, ignoring client 
   assert.equal(checkout.status, 200);
   assert.equal((await checkout.json()).quote.totalCents, 1770);
 });
+
+test('checkout readiness reflects the sandbox database flag without disclosing configuration', async t => {
+  let available = true;
+  let enabled = false;
+  const supabaseUrl = await listen(createServer((req, res) => {
+    res.setHeader('content-type', 'application/json');
+    assert.match(req.url, /^\/rest\/v1\/commercial_settings\?/);
+    if (!available) {
+      res.writeHead(500);
+      return res.end(JSON.stringify({ message: 'private upstream error' }));
+    }
+    res.end(JSON.stringify({ sandbox_orders_enabled: enabled }));
+  }), t);
+  const base = await listen(createSandboxServer({ supabaseUrl, publishableKey: 'fixture',
+    serviceKey: 'fixture', stripeKey: 'sk_test_fixture', webhookSecret: 'whsec_fixture',
+    returnOrigin: 'https://market.example' }), t);
+  assert.deepEqual(await (await fetch(base + '/health')).json(), { status: 'ok' });
+  assert.equal((await fetch(base + '/ready')).status, 503);
+  enabled = true;
+  assert.deepEqual(await (await fetch(base + '/ready')).json(), { status: 'ready' });
+  available = false;
+  const error = await fetch(base + '/ready');
+  assert.equal(error.status, 503);
+  assert.deepEqual(await error.json(), { status: 'unavailable' });
+});
