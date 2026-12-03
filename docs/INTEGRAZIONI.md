@@ -78,3 +78,9 @@ Per mostrare la scelta Spedizione nel checkout della build di collaudo, impostar
 Impostare sul server di collaudo le variabili `MARKET_STRIPE_TEST_KEY`, `MARKET_SENDCLOUD_API_KEY` e `MARKET_SENDCLOUD_API_SECRET` tramite un gestore di segreti. Avviare `node scripts/check-market-providers.mjs`.
 
 Lo script accetta esclusivamente una chiave Stripe `sk_test_`, apre una sessione di test da 17,70 € senza completare il pagamento e richiede a Sendcloud le tariffe a domicilio per un pacco di prova da Codevilla a Roma. La verifica Sendcloud consulta le tariffe del proprio account, senza creare spedizioni. La console riporta solo l’esito e il numero di tariffe. Se manca una credenziale o una verifica non riesce, il comando termina con errore. I due fornitori vengono provati indipendentemente.
+
+### Rimborsi di prova
+
+Il backend accetta `POST /refund` con `orderId` quando `MARKET_SANDBOX_REFUNDS_ENABLED=true`. La richiesta richiede l’amministratore con MFA e una contestazione interna aperta su un ordine di prova. Il server legge importo e pagamento dal database e invia a Stripe solo una richiesta di rimborso integrale.
+
+L’ordine passa a rimborsato dopo la ricezione del webhook firmato. In caso di timeout, riprovare dallo stesso ordine entro 23 ore mantiene la stessa chiave di idempotenza Stripe. Superato questo intervallo, verificare l’esito in Stripe prima di ulteriori operazioni. Le contestazioni del gestore, gli importi parziali e i pagamenti live seguono flussi distinti.

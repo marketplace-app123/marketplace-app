@@ -25,7 +25,7 @@ async function unwrap(query) {
 }
 
 export function createSandboxServer({
-  supabaseUrl, publishableKey, serviceKey, stripeKey, webhookSecret, returnOrigin, stripeRequest = fetch, shippingProvider,
+  supabaseUrl, publishableKey, serviceKey, stripeKey, webhookSecret, returnOrigin, stripeRequest = fetch, shippingProvider, refundsEnabled = false,
 }) {
   if (!supabaseUrl || !publishableKey || !serviceKey || !webhookSecret?.startsWith('whsec_')) {
     throw new Error('Configurazione sandbox incompleta');
@@ -99,7 +99,8 @@ export function createSandboxServer({
       }
     }
     const shippingPath = req.url === '/shipping/quotes' || req.url === '/shipping/pickup-points';
-    if (req.url !== '/checkout' && !(shippingPath && shippingProvider)) {
+    const refundPath = req.url === '/refund' && refundsEnabled;
+    if (req.url !== '/checkout' && !refundPath && !(shippingPath && shippingProvider)) {
       return send(404, { error: 'Risorsa non disponibile' });
     }
     if (req.headers.origin && req.headers.origin !== browserOrigin) return send(403, { error: 'Origine non ammessa' });
@@ -114,6 +115,30 @@ export function createSandboxServer({
     const client = createClient(supabaseUrl, publishableKey, {
       auth: sessionOptions, global: { headers: { Authorization: authorization } },
     });
+    if (refundPath) {
+      let payload;
+      try {
+        payload = JSON.parse((await raw(req, 2048)).toString('utf8'));
+        if (typeof payload?.orderId !== 'string' || !uuid.test(payload.orderId)) throw new Error();
+      } catch {
+        return send(400, { error: 'Ordine di prova non valido' });
+      }
+      let order;
+      try {
+        if (await unwrap(client.rpc('is_market_admin')) !== true) return send(403, { error: 'Accesso amministrativo riservato' });
+        order = await unwrap(client.rpc('request_sandbox_dispute_refund', { order_uuid: payload.orderId }));
+      } catch {
+        return send(409, { error: 'Rimborso sandbox non disponibile o da riconciliare' });
+      }
+      try {
+        const accepted = await provider.refundOrder({
+          id: order.id, paymentIntent: order.payment_intent_id, totalCents: order.total_cents,
+        });
+        return send(202, accepted);
+      } catch {
+        return send(503, { error: 'Verifica l’esito su Stripe o riprova dallo stesso ordine' });
+      }
+    }
     if (shippingPath) {
       let payload;
       try {
@@ -231,6 +256,7 @@ if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) 
     stripeKey: process.env.MARKET_STRIPE_TEST_KEY,
     webhookSecret: process.env.MARKET_STRIPE_WEBHOOK_SECRET,
     returnOrigin: process.env.MARKET_CHECKOUT_RETURN_ORIGIN,
+    refundsEnabled: process.env.MARKET_SANDBOX_REFUNDS_ENABLED === 'true',
     shippingProvider: process.env.MARKET_SHIPPING_QUOTES_ENABLED === 'true'
       ? sendcloud({ apiKey: process.env.MARKET_SENDCLOUD_API_KEY, apiSecret: process.env.MARKET_SENDCLOUD_API_SECRET })
       : undefined,

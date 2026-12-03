@@ -45,6 +45,32 @@ export function stripeSandbox({ key, returnOrigin, request = fetch }) {
   }
 
   return {
+    async refundOrder({ id, paymentIntent, totalCents }) {
+      if (!/^[\da-f]{8}-(?:[\da-f]{4}-){3}[\da-f]{12}$/i.test(id ?? '') ||
+          !/^pi_[a-z0-9]+$/i.test(paymentIntent ?? '') || !Number.isSafeInteger(totalCents) || totalCents < 1) {
+        throw new Error('Dati del rimborso non validi');
+      }
+      const response = await request('https://api.stripe.com/v1/refunds', {
+        method: 'POST',
+        headers: {
+          Authorization: 'Bearer ' + key,
+          'Idempotency-Key': 'market-sandbox-refund-v1-' + id,
+          'Content-Type': 'application/x-www-form-urlencoded',
+        },
+        body: new URLSearchParams({ payment_intent: paymentIntent, amount: String(totalCents), 'metadata[order_id]': id }),
+        redirect: 'error',
+        signal: AbortSignal.timeout(10000),
+      });
+      if (!response.ok) throw new Error('Stripe sandbox HTTP ' + response.status);
+      const refund = await response.json();
+      if (refund.object !== 'refund' || !/^re_[a-z0-9]+$/i.test(refund.id ?? '') ||
+          refund.amount !== totalCents || refund.currency !== 'eur' ||
+          refund.payment_intent !== paymentIntent || !['succeeded','pending'].includes(refund.status)) {
+        throw new Error('Risposta di rimborso sandbox non valida');
+      }
+      return { status: refund.status };
+    },
+
     async createCheckout(order) {
       if (!/^[\da-f]{8}-(?:[\da-f]{4}-){3}[\da-f]{12}$/i.test(order.id)) {
         throw new Error('Identificativo ordine non valido');

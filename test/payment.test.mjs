@@ -39,3 +39,26 @@ test('webhook validation rejects tampered, stale and live-mode events', () => {
   assert.throws(() => verifyStripeEvent(live, sign(live), secret, time * 1000), /sandbox/);
   assert.throws(() => verifyStripeEvent(valid, sign(valid), secret, (time + 301) * 1000), /Timestamp/);
 });
+
+test('sandbox full refunds use the saved amount and a stable Stripe idempotency key', async () => {
+  const values = { id: '00000000-0000-0000-0000-000000000022', paymentIntent: 'pi_fixture', totalCents: 1120 };
+  const keys = [];
+  let currency = 'eur';
+  const client = stripeSandbox({
+    key: 'sk_test_sample',
+    returnOrigin: 'https://development.example',
+    request: async (target, options) => {
+      assert.equal(target, 'https://api.stripe.com/v1/refunds');
+      assert.equal(options.body.get('payment_intent'), values.paymentIntent);
+      assert.equal(options.body.get('amount'), '1120');
+      keys.push(options.headers['Idempotency-Key']);
+      return Response.json({ object:'refund', id:'re_fixture', amount:1120, currency,
+        status:'pending', payment_intent:values.paymentIntent });
+    },
+  });
+  assert.deepEqual(await client.refundOrder(values), { status:'pending' });
+  assert.deepEqual(await client.refundOrder(values), { status:'pending' });
+  assert.equal(keys[0],keys[1]);
+  currency = 'usd';
+  await assert.rejects(client.refundOrder(values), /non valida/);
+});

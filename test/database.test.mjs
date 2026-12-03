@@ -331,6 +331,23 @@ test('migrations enforce ownership, moderation, chat visibility, blocking and pr
     await actAs(buyer);
     await pg.query(dispute,[order.id,'Articolo da verificare']);
     await actAs(outsider);
+    const requestRefund = 'select (public.request_sandbox_dispute_refund($1)).id';
+    await assert.rejects(pg.query(requestRefund,[shipped.id]), /non disponibile/);
+    await actAs(buyer);
+    await assert.rejects(pg.query(requestRefund,[order.id]), /riservato/);
+    await actAs(outsider);
+    await pg.query(requestRefund,[order.id]);
+    await pg.query(requestRefund,[order.id]);
+    await assert.rejects(pg.query(resolve,[order.id,'dismissed',explanation]), /riconciliato/);
+    assert.equal((await pg.query('select count(*)::integer as count from public.admin_activity where action=$1',
+      ['sandbox.refund.requested'])).rows[0].count,1);
+    await pg.exec('reset role');
+    await pg.query("update public.sandbox_buyer_disputes set refund_requested_at=now()-interval '24 hours' where order_id=$1",[order.id]);
+    await actAs(outsider);
+    await assert.rejects(pg.query(requestRefund,[order.id]), /riconciliare/);
+    await pg.exec('reset role');
+    await pg.query('update public.sandbox_buyer_disputes set refund_requested_at=null where order_id=$1',[order.id]);
+    await actAs(outsider);
     await pg.query(resolve,[order.id,'dismissed',explanation]);
     assert.equal((await pg.query('select count(*)::integer as count from public.admin_activity where action=$1',
       ['sandbox.dispute.resolved'])).rows[0].count,2);

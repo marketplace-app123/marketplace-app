@@ -53,6 +53,8 @@
 
 - Le contestazioni sandbox possono essere aperte dall’acquirente dopo il pagamento. Una volta confermata la ricezione, si applica il termine in ore salvato al checkout. La richiesta appare nel pannello con MFA e il motivo è visibile all’acquirente e agli amministratori verificati. La migrazione 024 ammette una contestazione per ordine, senza avviare rimborsi. La migrazione 025 consente a un amministratore con MFA di respingere la richiesta con motivazione o registrare un rimborso già confermato da Stripe. L’acquirente vede l’esito e il registro amministrativo conserva la decisione. Restano da completare l’avvio dei rimborsi, le notifiche esterne, la riconciliazione dei chargeback e le regole operative.
 
+- Il backend espone una richiesta di rimborso integrale sandbox riservata agli amministratori con MFA. È disattivata per impostazione predefinita e usa importi registrati, idempotenza Stripe e conferma via webhook. Collaudo con Stripe simulato. Il comando dal pannello e il test con l’account Stripe di prova restano da collegare.
+
 ## Risultati di collaudo
 
 - Test offline: PostgreSQL integrato per migrazioni/RLS, MFA, finestre commerciali, moderazione, chat, offerte, coda social e ordini; test Node per centesimi, idempotenza e firme.
