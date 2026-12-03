@@ -142,6 +142,13 @@ try {
   await data(buyer.db.rpc('confirm_sandbox_receipt',{ order_uuid:started.orderId }));
   const order = await data(buyer.db.from('sandbox_orders').select('state').eq('id',started.orderId).single());
   assert.equal(order.state,'received');
+  const review = { order_uuid: started.orderId, stars: 5, review_comment: 'Consegna di prova' };
+  await data(buyer.db.rpc('review_sandbox_order', review));
+  await data(buyer.db.rpc('review_sandbox_order', review));
+  const history = await data(seller.db.from('sandbox_orders')
+    .select('listing_title,sandbox_order_reviews(rating,comment)').eq('id', started.orderId).single());
+  assert.ok(history.listing_title);
+  assert.deepEqual(history.sandbox_order_reviews, { rating: 5, comment: 'Consegna di prova' });
 } finally {
   await new Promise((resolve,reject) => checkout.close(error => error ? reject(error) : resolve()));
 }

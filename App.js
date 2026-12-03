@@ -550,7 +550,7 @@ function Marketplace() {
                 </View>
               </>}
             </View>
-            {sandboxCheckoutAvailable && <SandboxOrders user={user} Button={Button} styles={s} run={run} busy={busy} />}
+            {sandboxCheckoutAvailable && <SandboxOrders user={user} Button={Button} Choices={Choices} Field={Field} styles={s} run={run} busy={busy} />}
             <Text style={s.heading}>I tuoi annunci</Text>
             <Button quiet label="Aggiorna i tuoi annunci" disabled={busy} onPress={() => run(loadOwn)} />
             {own.map(item => <View style={s.card} key={item.id}>

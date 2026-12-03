@@ -8,9 +8,12 @@ const labels = {
 };
 const euros = new Intl.NumberFormat('it-IT', { style: 'currency', currency: 'EUR' });
 
-export default function SandboxOrders({ user, Button, styles: s, run, busy }) {
+export default function SandboxOrders({ user, Button, Choices, Field, styles: s, run, busy }) {
   const [orders, setOrders] = useState([]);
-  const query = () => result(db.from('sandbox_orders').select('*,listings(title)')
+  const [reviewOrder, setReviewOrder] = useState(null);
+  const [rating, setRating] = useState('');
+  const [comment, setComment] = useState('');
+  const query = () => result(db.from('sandbox_orders').select('*,sandbox_order_reviews(rating,comment)')
     .order('created_at', { ascending: false }).limit(50));
 
   useEffect(() => {
@@ -23,15 +26,44 @@ export default function SandboxOrders({ user, Button, styles: s, run, busy }) {
     <Text style={s.heading}>Acquisti e vendite di prova</Text>
     <Button quiet disabled={busy} label="Aggiorna ordini di prova" onPress={() => run(async () => setOrders(await query()))} />
     {!orders.length && <Text>Nessun ordine di prova.</Text>}
-    {orders.map(order => <View key={order.id} style={s.card}>
-      <Text style={s.label}>{order.listings?.title || 'Articolo'}</Text>
-      <Text>{order.buyer_id === user ? 'Acquisto' : 'Vendita'} · {labels[order.state]}</Text>
-      <Text>{euros.format(order.total_cents / 100)}</Text>
-      {order.buyer_id === user && order.state === 'paid' && <Button disabled={busy}
-        label="Conferma ricezione di prova" onPress={() => run(async () => {
-          await result(db.rpc('confirm_sandbox_receipt',{ order_uuid:order.id }));
-          setOrders(await query());
-        })} />}
-    </View>)}
+    {orders.map(order => {
+      const review = order.sandbox_order_reviews;
+      const canReview = order.buyer_id === user && order.received_at &&
+        ['received', 'settled'].includes(order.state) && !review;
+      return <View key={order.id} style={s.card}>
+        <Text style={s.label}>{order.listing_title}</Text>
+        <Text>{order.buyer_id === user ? 'Acquisto' : 'Vendita'} · {labels[order.state]}</Text>
+        <Text>{euros.format(order.total_cents / 100)}</Text>
+        {order.buyer_id === user && order.state === 'paid' && <Button disabled={busy}
+          label="Conferma ricezione di prova" onPress={() => run(async () => {
+            await result(db.rpc('confirm_sandbox_receipt',{ order_uuid:order.id }));
+            setOrders(await query());
+          })} />}
+        {review && <View>
+          <Text style={s.label}>Recensione di prova · {review.rating}/5</Text>
+          {review.comment ? <Text>{review.comment}</Text> : null}
+        </View>}
+        {canReview && reviewOrder !== order.id && <Button quiet disabled={busy}
+          label="Scrivi recensione di prova" onPress={() => {
+            setReviewOrder(order.id);
+            setRating('');
+            setComment('');
+          }} />}
+        {canReview && reviewOrder === order.id && <>
+          <Choices values={{ 1: '1 su 5', 2: '2 su 5', 3: '3 su 5', 4: '4 su 5', 5: '5 su 5' }}
+            value={rating} onChange={setRating} />
+          <Field label="Commento facoltativo" value={comment} onChangeText={setComment}
+            multiline maxLength={500} />
+          <Button label="Invia recensione di prova" disabled={busy || !rating} onPress={() => run(async () => {
+            await result(db.rpc('review_sandbox_order', {
+              order_uuid: order.id, stars: Number(rating), review_comment: comment,
+            }));
+            setOrders(await query());
+            setReviewOrder(null);
+          })} />
+          <Button label="Annulla recensione" quiet disabled={busy} onPress={() => setReviewOrder(null)} />
+        </>}
+      </View>;
+    })}
   </View>;
 }

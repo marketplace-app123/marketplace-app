@@ -157,7 +157,21 @@ test('migrations enforce ownership, moderation, chat visibility, blocking and pr
     assert.equal((await pg.query('select status from public.listings where id=$1',[listing])).rows[0].status,'sold');
     await assert.rejects(pg.query('select public.confirm_sandbox_receipt($1)',[order.id]), /non disponibile/);
     await actAs(buyer);
+    const review = "select public.review_sandbox_order($1,$2,$3)";
+    await assert.rejects(pg.query(review,[order.id,5,'Ottimo']), /ricezione/);
     await pg.query('select public.confirm_sandbox_receipt($1)',[order.id]);
+    assert.ok(order.listing_title);
+    await assert.rejects(pg.query(review,[order.id,0,'']), /non validi/);
+    await pg.query(review,[order.id,5,' Ottimo ']);
+    await pg.query(review,[order.id,5,'Ottimo']);
+    await assert.rejects(pg.query(review,[order.id,4,'Altro']), /già inviato/);
+    await actAs(seller);
+    assert.deepEqual((await pg.query('select rating,comment from public.sandbox_order_reviews')).rows,
+      [{ rating:5,comment:'Ottimo' }]);
+    await assert.rejects(pg.query(review,[order.id,5,'Ottimo']), /ricezione/);
+    await actAs(outsider);
+    assert.deepEqual((await pg.query('select * from public.sandbox_order_reviews')).rows,[]);
+    await actAs(buyer);
     assert.equal((await pg.query('select state from public.sandbox_orders')).rows[0].state,'received');
   } finally {
     await pg.close();
