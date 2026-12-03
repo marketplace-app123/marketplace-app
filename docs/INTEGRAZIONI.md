@@ -48,3 +48,11 @@ Il modulo lato server `backend/shipping/sendcloud.mjs` prepara richieste italian
 L'adattatore `backend/social/make.mjs` prepara i payload per un nuovo webhook Make autenticato, con una chiave per il dedup, un'origine media configurata e i sette selettori editoriali. Restituisce la conferma di ricezione del webhook. Nello scenario dedicato, memorizzare l'identificativo prima della pubblicazione e riconciliare il vero ID del post sul social. I test usano un webhook simulato; gli scenari in produzione richiedono accesso al workspace Make.
 
 Il dispatcher esegue un invio alla volta con `node backend/social/dispatch.mjs instagram` (analogamente per gli altri canali). Richiede `MARKET_MAKE_ENABLED=true`, `MARKET_MAKE_WEBHOOK_URL`, `MARKET_MAKE_API_KEY`, `MARKET_SUPABASE_URL`, `MARKET_SUPABASE_SERVICE_KEY` e `MARKET_PUBLIC_ORIGIN`. Usare un webhook dedicato del marketplace. Il dispatcher ricontrolla annuncio e consenso immediatamente prima dell'invio. Un lavoro inviato diventa `submitted` e richiede riconciliazione successiva con il post effettivo. Gli esiti incerti rimangono da esaminare per prevenire una doppia pubblicazione.
+
+### Presenze in fiera nei video
+
+Il webhook Make del marketplace include `presence.days` e `presence.caption` quando il venditore ha selezionato uno o più appuntamenti. Il testo contiene tutte le giornate visibili, l'indirizzo di Tucano Fiere e l'indicazione del ritiro per le giornate abilitate.
+
+Passare `presence` al manifesto di `scripts/promo-video.mjs` per inserire Codevilla e le prime tre date sul video verticale. Usare `presence.caption` per la didascalia completa. Per il sito ufficiale serve mappare i campi equivalenti dallo scenario Make esistente. Prima dell'attivazione, collaudare un caricamento privato sul canale YouTube autorizzato e il flusso di revisione/consenso richiesto dal connettore TikTok. Conservare gli identificativi distinti di upload e di post effettivamente pubblicato.
+
+[Regole di condivisione TikTok](https://developers.tiktok.com/docs/en/content-sharing-guidelines) · [Upload YouTube](https://developers.google.com/youtube/data/guides/uploading_a_video)

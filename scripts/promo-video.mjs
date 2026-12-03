@@ -42,16 +42,33 @@ const temporary = await mkdtemp(tmpdir() + '/evf-promo-');
 const title = Array.from(manifest.title.replace(/\s+/g, ' ').trim()).slice(0, 40).join('');
 const price = new Intl.NumberFormat('it-IT', { style: 'currency', currency: 'EUR' }).format(manifest.priceCents / 100);
 const caption = 'Scopri Eventi e Fiere Market';
+const advertisedDays = (manifest.presence?.days ?? []).filter(({ day }) =>
+  typeof day === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(day)
+).map(({ day }) => day);
+const uniqueDays = [...new Set(advertisedDays)].sort();
+const shortDates = uniqueDays.slice(0, 3).map(day => {
+  const [year, month, date] = day.split('-');
+  return date + '/' + month + '/' + year;
+});
+const presence = shortDates.length ? [
+  'Tucano Fiere · Codevilla',
+  shortDates.join(' · ') + (uniqueDays.length > 3 ? ' · altre date nel post' : ''),
+] : [];
+
 try {
   await writeFile(temporary + '/title.txt', title);
   await writeFile(temporary + '/price.txt', price);
   await writeFile(temporary + '/caption.txt', caption);
+  await writeFile(temporary + '/presence.txt', presence.join('\n'));
   const filters = [
     '[0:v]scale=864:950:force_original_aspect_ratio=decrease,pad=1080:1920:(ow-iw)/2:260:color=0x251A1C,setsar=1[photo]',
     '[1:v]scale=180:150:force_original_aspect_ratio=decrease[logo]',
     '[photo][logo]overlay=(W-w)/2:60',
     "drawtext=textfile=title.txt:expansion=none:fontsize=44:fontcolor=white:x=(w-tw)/2:y=1300",
     "drawtext=textfile=price.txt:expansion=none:fontsize=77:fontcolor=white:x=(w-tw)/2:y=1460",
+    ...(presence.length ? [
+      "drawtext=textfile=presence.txt:expansion=none:fontsize=29:line_spacing=8:fontcolor=white:x=(w-tw)/2:y=1570",
+    ] : []),
     "drawtext=textfile=caption.txt:expansion=none:fontsize=35:fontcolor=white:x=(w-tw)/2:y=1750",
     'fade=in:st=0:d=0.25,fade=out:st=2.75:d=0.25',
   ];
