@@ -55,6 +55,8 @@
 
 - Il backend espone una richiesta di rimborso integrale sandbox riservata agli amministratori con MFA. È disattivata per impostazione predefinita e usa importi registrati, idempotenza Stripe e conferma via webhook. Collaudo con Stripe simulato. Il pannello di collaudo offre il comando con conferma esplicita e mostra lo stato della richiesta. Il collaudo con l’account Stripe di prova ha creato e rimborsato un pagamento sintetico, verificato l’idempotenza e riprodotto localmente l’evento restituito da Stripe. [Verifica rimborsi](https://github.com/marketplace-app123/marketplace-app/actions/runs/47165678602).
 
+- La riconciliazione Stripe riconosce eventi distinti per lo stesso pagamento o rimborso già registrato. Il replay non riapre un ordine rimborsato. I test rifiutano eventi con importo o riferimento di pagamento non coerenti.
+
 ## Risultati di collaudo
 
 - Test offline: PostgreSQL integrato per migrazioni/RLS, MFA, finestre commerciali, moderazione, chat, offerte, coda social e ordini; test Node per centesimi, idempotenza e firme.

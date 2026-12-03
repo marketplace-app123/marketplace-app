@@ -323,6 +323,13 @@ test('migrations enforce ownership, moderation, chat visibility, blocking and pr
     await assert.rejects(pg.query(resolve,[shipped.id,'refunded',explanation]), /conferma del rimborso/);
     await pg.exec('reset role; set role service_role');
     await pg.query("select public.record_sandbox_payment($1,'evt_refunded','refunded','pi_tracking',1770,'eur')",[shipped.id]);
+    await pg.query("select public.record_sandbox_payment($1,'evt_refundagain','refunded','pi_tracking',1770,'eur')",[shipped.id]);
+    await pg.query("select public.record_sandbox_payment($1,'evt_paidagain','paid','pi_tracking',1770,'eur')",[shipped.id]);
+    await assert.rejects(pg.query("select public.record_sandbox_payment($1,'evt_wrongamount','paid','pi_tracking',1769,'eur')",
+      [shipped.id]), /non coerente/);
+    await assert.rejects(pg.query("select public.record_sandbox_payment($1,'evt_wrongintent','paid','pi_other',1770,'eur')",
+      [shipped.id]), /non coerente/);
+
     await actAs(outsider);
     await pg.query(resolve,[shipped.id,'refunded',explanation]);
     await assert.rejects(pg.query(resolve,[shipped.id,'refunded',explanation]), /già chiusa/);
