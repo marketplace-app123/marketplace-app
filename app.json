@@ -1,6 +1,6 @@
 {
   "expo": {
-    "name": "Eventi e Fiere",
+    "name": "Eventi e Fiere Market",
     "slug": "vetrina-4-pulsanti-app",
     "version": "1.0.0",
     "orientation": "portrait",
@@ -13,13 +13,31 @@
     "updates": {
       "enabled": false
     },
-    "assetBundlePatterns": ["**/*"],
+    "assetBundlePatterns": [
+      "**/*"
+    ],
     "ios": {
-      "supportsTablet": false
+      "supportsTablet": true
     },
     "android": {
       "package": "com.eventiefiere.vetrinaapp",
       "versionCode": 1
-    }
+    },
+    "scheme": "eventiefieremarket",
+    "web": {
+      "bundler": "metro",
+      "output": "single",
+      "favicon": "./assets/icon.png"
+    },
+    "plugins": [
+      [
+        "expo-image-picker",
+        {
+          "photosPermission": "Consenti a Eventi e Fiere Market di caricare le foto dei tuoi annunci.",
+          "cameraPermission": false,
+          "microphonePermission": false
+        }
+      ]
+    ]
   }
 }

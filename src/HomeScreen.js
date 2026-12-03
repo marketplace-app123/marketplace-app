@@ -1,7 +1,7 @@
 // src/HomeScreen.js
 import React, { useEffect, useState } from "react";
 import { View, Text, ActivityIndicator, TouchableOpacity, FlatList } from "react-native";
-import { fetchRootCategories } from "../api";
+import { fetchRootCategories } from "./api";
 
 export default function HomeScreen({ onSelectCategory }) {
   const [loading, setLoading] = useState(true);

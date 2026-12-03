@@ -1,20 +1,518 @@
-import React, {useState} from 'react';
-import {StatusBar} from 'expo-status-bar';
-import {SafeAreaView, ScrollView, View, Text, TextInput, Pressable, Linking, StyleSheet, Alert} from 'react-native';
-const categories=['Tutti','Moda','Casa','Vintage','Collezionismo','Giocattoli','Elettronica'];
-const website='https://www.eventiefiere.com';
-const market='https://marketplace.eventiefiere.com';
-async function open(url){try{await Linking.openURL(url)}catch{Alert.alert('Link non disponibile','Riprova più tardi.');}}
-export default function App(){
- const [tab,setTab]=useState('Home'),[query,setQuery]=useState(''),[category,setCategory]=useState('Tutti');
- const action=(label,url)=> <Pressable accessibilityRole="button" style={s.button} onPress={()=>open(url)}><Text style={s.white}>{label}</Text></Pressable>;
- return <SafeAreaView style={s.root}><StatusBar style="dark"/><View style={s.header}><Text style={s.brand}>EVENTI E FIERE</Text><Text style={s.subtitle}>MARKET · Anteprima di sviluppo</Text></View>
- <ScrollView contentContainerStyle={s.body} keyboardShouldPersistTaps="handled">
- {tab==='Home'&&<><Text style={s.hero}>Il mercatino che non chiude mai.</Text><Text>Compra, vendi e scopri le nostre fiere.</Text><TextInput accessibilityLabel="Cerca prodotti" style={s.input} placeholder="Cosa stai cercando?" value={query} onChangeText={setQuery}/><ScrollView horizontal showsHorizontalScrollIndicator={false}>{categories.map(c=><Pressable key={c} onPress={()=>setCategory(c)} style={[s.chip,category===c&&s.active]}><Text style={category===c?s.white:s.normal}>{c}</Text></Pressable>)}</ScrollView><Text style={s.heading}>Annunci</Text><View style={s.panel}><Text>Il catalogo non è ancora collegato. Ricerca e categorie sono in anteprima.</Text>{action('Apri marketplace esistente',market)}</View>{action('Calendario e prenotazioni',website)}</>}
- {tab==='Vendi'&&<><Text style={s.hero}>Vendi gratuitamente</Text><Text>Gli annunci base saranno sempre gratuiti. Le promozioni saranno gratuite nei primi 90 giorni dal lancio.</Text><View style={s.panel}><Text>Caricamento foto e pubblicazione non ancora attivi nella nuova app.</Text>{action('Apri marketplace esistente',market)}</View></>}
- {tab==='Preferiti'&&<><Text style={s.hero}>Preferiti</Text><Text>Disponibili dopo il collegamento al catalogo e agli account.</Text></>}
- {tab==='Chat'&&<><Text style={s.hero}>Messaggi</Text><Text>La chat protetta non è ancora attiva. Non inviare dati bancari o codici di sicurezza.</Text></>}
- {tab==='Profilo'&&<><Text style={s.hero}>Il tuo profilo</Text><Text>Gli espositori verificati avranno vantaggi promozionali. La verifica è ancora da integrare.</Text>{action('Account marketplace esistente',market+'/mio-account/')}</>}
- </ScrollView><View style={s.nav}>{['Home','Preferiti','Vendi','Chat','Profilo'].map(t=><Pressable accessibilityRole="tab" accessibilityState={{selected:tab===t}} key={t} onPress={()=>setTab(t)} style={s.navItem}><Text style={[s.navText,tab===t&&s.selected]}>{t}</Text></Pressable>)}</View></SafeAreaView>;
+import React, { useEffect, useRef, useState } from 'react';
+import { AppState, Image, Linking, Platform, Pressable, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
+import { SafeAreaProvider, SafeAreaView } from 'react-native-safe-area-context';
+import * as ExpoLinking from 'expo-linking';
+import * as ImagePicker from 'expo-image-picker';
+import AdminPanel from './src/AdminPanel';
+import { db, result } from './src/supabase';
+import { categories, listingInput, parsePrice } from './src/market-rules.mjs';
+
+const website = 'https://www.eventiefiere.com';
+const oldMarket = 'https://marketplace.eventiefiere.com';
+const red = '#b91d32';
+const tabs = ['Home', 'Preferiti', 'Vendi', 'Chat', 'Profilo'];
+const kinds = { sale: 'Vendo', wanted: 'Cerco', lot: 'Lotto' };
+const states = { pending: 'In moderazione', active: 'Attivo', rejected: 'Respinto', sold: 'Venduto', withdrawn: 'Ritirato' };
+const emptyListing = { title: '', description: '', city: '', price: '', category: 'Moda', kind: 'sale' };
+const emptyFilters = { q: '', city: '', min: '', max: '', category: '' };
+const euro = new Intl.NumberFormat('it-IT', { style: 'currency', currency: 'EUR' });
+const authRedirect = () => Platform.OS === 'web' ? ExpoLinking.createURL('/') : ExpoLinking.createURL('auth', { isTripleSlashed: true });
+const searchTerm = value => value.trim().replace(/[%_*\\]/g, ' ');
+
+function Button({ label, onPress, quiet, disabled }) {
+  return <Pressable accessibilityRole="button" disabled={disabled} onPress={onPress}
+    style={[s.button, quiet && s.quiet, disabled && s.disabled]}>
+    <Text style={quiet ? s.quietText : s.buttonText}>{label}</Text>
+  </Pressable>;
 }
-const s=StyleSheet.create({root:{flex:1,backgroundColor:'#fff',paddingTop:24},header:{padding:20,borderBottomWidth:1,borderColor:'#eee'},brand:{fontSize:25,fontWeight:'900',color:'#d90429'},subtitle:{fontSize:12,color:'#555',marginTop:4},body:{padding:20,gap:16},hero:{fontSize:30,fontWeight:'800',color:'#242424'},heading:{fontSize:20,fontWeight:'700'},input:{borderWidth:1,borderColor:'#bbb',borderRadius:12,padding:14},chip:{padding:12,borderRadius:24,backgroundColor:'#eee',marginRight:8},active:{backgroundColor:'#d90429'},white:{color:'#fff',fontWeight:'700'},normal:{color:'#222'},panel:{backgroundColor:'#f5f5f5',borderRadius:16,padding:16,gap:12},button:{backgroundColor:'#d90429',borderRadius:12,padding:15,alignItems:'center'},nav:{flexDirection:'row',borderTopWidth:1,borderColor:'#ddd',paddingVertical:16},navItem:{flex:1,alignItems:'center'},navText:{fontSize:12,color:'#555'},selected:{color:'#d90429',fontWeight:'800'}});
+
+function Field({ label, ...props }) {
+  return <View style={s.field}><Text style={s.label}>{label}</Text>
+    <TextInput accessibilityLabel={label} placeholderTextColor="#6d6263" style={s.input} {...props} />
+  </View>;
+}
+
+function Choices({ values, value, onChange }) {
+  return <View style={s.row}>{Object.entries(values).map(([id, label]) =>
+    <Pressable accessibilityRole="button" accessibilityState={{ selected: value === id }}
+      key={id} onPress={() => onChange(id)} style={[s.chip, value === id && s.chipSelected]}>
+      <Text style={value === id ? s.buttonText : s.quietText}>{label}</Text>
+    </Pressable>)}</View>;
+}
+
+async function photosFor(id) {
+  const bucket = db.storage.from('listing-photos');
+  const files = await result(bucket.list(id, { limit: 18 }));
+  return Promise.all(files.filter(file => file.id).map(async file =>
+    (await result(bucket.createSignedUrl(id + '/' + file.name, 600))).signedUrl));
+}
+
+function Listing({ item, onOpen, trailing }) {
+  const [images, setImages] = useState([]);
+  useEffect(() => {
+    let current = true;
+    setImages([]);
+    photosFor(item.id).then(urls => { if (current) setImages(urls); }).catch(() => {});
+    return () => { current = false; };
+  }, [item.id, item.updated_at]);
+  return <View style={s.card}>
+    <Pressable accessibilityRole="button" onPress={onOpen} style={s.stack}>
+      {images[0] && <Image source={{ uri: images[0] }} style={s.cardImage} />}
+      <Text style={s.meta}>{kinds[item.kind]} · {item.category} · {item.city}</Text>
+      <Text style={s.heading}>{item.title}</Text>
+      <Text style={s.price}>{euro.format(item.price_cents / 100)}</Text>
+    </Pressable>
+    {trailing}
+  </View>;
+}
+
+function Marketplace() {
+  const [tab, setTab] = useState('Home');
+  const [session, setSession] = useState(null);
+  const [profile, setProfile] = useState(null);
+  const [canAdmin, setCanAdmin] = useState(false);
+  const [adminOpen, setAdminOpen] = useState(false);
+  const [founder, setFounder] = useState(null);
+  const [mode, setMode] = useState('login');
+  const [email, setEmail] = useState('');
+  const [password, setPassword] = useState('');
+  const [displayName, setDisplayName] = useState('');
+  const [sellerType, setSellerType] = useState('private');
+  const [notice, setNotice] = useState('');
+  const [busy, setBusy] = useState(false);
+  const [filters, setFilters] = useState(emptyFilters);
+  const [applied, setApplied] = useState(emptyFilters);
+  const [catalog, setCatalog] = useState([]);
+  const [more, setMore] = useState(false);
+  const [detail, setDetail] = useState(null);
+  const [detailPhotos, setDetailPhotos] = useState([]);
+  const [favorites, setFavorites] = useState([]);
+  const [own, setOwn] = useState([]);
+  const [form, setForm] = useState(emptyListing);
+  const [editing, setEditing] = useState(null);
+  const [pickedPhotos, setPickedPhotos] = useState([]);
+  const [conversations, setConversations] = useState([]);
+  const [conversation, setConversation] = useState(null);
+  const [messages, setMessages] = useState([]);
+  const [message, setMessage] = useState('');
+  const [report, setReport] = useState('');
+  const running = useRef(false);
+  const user = session?.user.id;
+
+  async function run(action) {
+    if (running.current) return;
+    running.current = true;
+    setBusy(true);
+    setNotice('');
+    try { await action(); }
+    catch (error) { setNotice(error?.message || 'Operazione non riuscita. Riprova.'); }
+    finally { running.current = false; setBusy(false); }
+  }
+
+  useEffect(() => {
+    if (!db) return;
+    let active = true;
+    db.auth.getSession().then(({ data }) => { if (active) setSession(data.session); });
+    const { data: { subscription } } = db.auth.onAuthStateChange((event, next) => {
+      setSession(next);
+      if (event === 'PASSWORD_RECOVERY') { setMode('newPassword'); setTab('Profilo'); }
+    });
+    const state = AppState.addEventListener('change', next => {
+      if (Platform.OS === 'web') return;
+      if (next === 'active') db.auth.startAutoRefresh();
+      else db.auth.stopAutoRefresh();
+    });
+    async function handleLink(url) {
+      if (!url || Platform.OS === 'web') return;
+      const { path, queryParams } = ExpoLinking.parse(url);
+      if (path !== 'auth' && path !== 'auth/recovery') return;
+      if (typeof queryParams?.code !== 'string') return;
+      const { error } = await db.auth.exchangeCodeForSession(queryParams.code);
+      if (error) setNotice('Link scaduto o già utilizzato.');
+      else if (path === 'auth/recovery') { setMode('newPassword'); setTab('Profilo'); }
+    }
+    const links = Linking.addEventListener('url', event => handleLink(event.url));
+    Linking.getInitialURL().then(handleLink).catch(() => {});
+    return () => { active = false; subscription.unsubscribe(); state.remove(); links.remove(); };
+  }, []);
+
+  useEffect(() => {
+    setProfile(null);
+    setCanAdmin(false);
+    setAdminOpen(false);
+    setFounder(null);
+    setFavorites([]);
+    setOwn([]);
+    setConversations([]);
+    setConversation(null);
+    setMessages([]);
+    setMessage('');
+    setEditing(null);
+    setForm(emptyListing);
+    setPickedPhotos([]);
+    if (!user) return;
+    let active = true;
+    result(db.from('profiles').select('*').eq('id', user).maybeSingle()).then(data => {
+      if (!active) return;
+      setProfile(data);
+      setDisplayName(data?.display_name || '');
+      setSellerType(data?.seller_type || 'private');
+    }).catch(error => { if (active) setNotice(error.message); });
+    result(db.rpc('can_access_market_admin')).then(value => { if (active) setCanAdmin(value); }).catch(() => {});
+    result(db.from('founding_sellers').select('number').eq('seller_id', user).maybeSingle())
+      .then(value => { if (active) setFounder(value?.number); }).catch(() => {});
+    return () => { active = false; };
+  }, [user]);
+
+  async function catalogPage(f, offset) {
+    let query = db.from('listings').select('*').eq('status', 'active')
+      .order('created_at', { ascending: false }).order('id').range(offset, offset + 24);
+    if (f.q.trim()) query = query.ilike('title', '%' + searchTerm(f.q) + '%');
+    if (f.city.trim()) query = query.ilike('city', '%' + searchTerm(f.city) + '%');
+    if (f.category) query = query.eq('category', f.category);
+    if (f.min.trim()) query = query.gte('price_cents', parsePrice(f.min));
+    if (f.max.trim()) query = query.lte('price_cents', parsePrice(f.max));
+    const data = await result(query);
+    setCatalog(previous => offset ? [...previous, ...data.slice(0, 24)] : data.slice(0, 24));
+    setMore(data.length > 24);
+    setApplied(f);
+  }
+
+  useEffect(() => {
+    if (db) run(() => catalogPage(emptyFilters, 0));
+  }, []);
+
+  async function loadOwn() {
+    setOwn(await result(db.from('listings').select('*').eq('seller_id', user)
+      .order('created_at', { ascending: false }).limit(100)));
+  }
+
+  async function loadFavorites() {
+    const data = await result(db.from('favorites').select('listings(*)').eq('user_id', user).limit(100));
+    setFavorites(data.map(row => row.listings).filter(Boolean));
+  }
+
+  async function loadConversations() {
+    setConversations(await result(db.from('conversations').select('id,buyer_id,seller_id,listings(title)')
+      .order('id').limit(100)));
+  }
+
+  function go(next) {
+    setDetail(null);
+    setConversation(null);
+    setNotice('');
+    setTab(next);
+    if (!profile || busy) return;
+    if (next === 'Profilo') run(loadOwn);
+    if (next === 'Preferiti') run(loadFavorites);
+    if (next === 'Chat') run(loadConversations);
+  }
+
+  async function openListing(item) {
+    setDetail(item);
+    setDetailPhotos([]);
+    setReport('');
+    await run(async () => { setDetailPhotos(await photosFor(item.id)); });
+  }
+
+  async function openConversation(id, recipient) {
+    const data = await result(db.from('messages').select('*').eq('conversation_id', id)
+      .order('created_at', { ascending: false }).order('id', { ascending: false }).limit(100));
+    setMessages(data.reverse());
+    setConversation({ id, recipient });
+  }
+
+  async function submitAccount() {
+    if (mode === 'newPassword') {
+      await result(db.auth.updateUser({ password }));
+      setMode('login');
+      setNotice('Password aggiornata.');
+    } else if (mode === 'register') {
+      await result(db.auth.signUp({ email: email.trim(), password, options: { emailRedirectTo: authRedirect() } }));
+      setNotice('Controlla la tua email per confermare la registrazione.');
+    } else if (mode === 'recover') {
+      await result(db.auth.resetPasswordForEmail(email.trim(),
+        { redirectTo: Platform.OS === 'web' ? authRedirect() : ExpoLinking.createURL('auth/recovery', { isTripleSlashed: true }) }));
+      setNotice('Se l’indirizzo è registrato, riceverai le istruzioni via email.');
+    } else {
+      await result(db.auth.signInWithPassword({ email: email.trim(), password }));
+      setTab('Profilo');
+    }
+    setPassword('');
+  }
+
+  async function saveProfile() {
+    const name = displayName.trim();
+    if (name.length < 2 || name.length > 80) throw new Error('Inserisci un nome pubblico da 2 a 80 caratteri.');
+    const saved = await result(db.from('profiles').upsert({ id: user, display_name: name, seller_type: sellerType })
+      .select().single());
+    setProfile(saved);
+    setNotice('Profilo salvato.');
+  }
+
+  async function choosePhotos() {
+    const remaining = 6 - pickedPhotos.length - (editing?.uploaded || 0);
+    if (remaining <= 0) return;
+    const picked = await ImagePicker.launchImageLibraryAsync({
+      mediaTypes: ['images'], allowsMultipleSelection: true, selectionLimit: remaining, quality: 0.8,
+    });
+    if (picked.canceled) return;
+    const allowed = ['image/jpeg', 'image/png', 'image/webp'];
+    const assets = picked.assets.slice(0, remaining);
+    if (assets.some(asset => !allowed.includes(asset.mimeType) || asset.fileSize > 5242880)) {
+      throw new Error('Scegli immagini JPEG, PNG o WebP fino a 5 MB ciascuna.');
+    }
+    setPickedPhotos(previous => [...previous, ...assets]);
+  }
+
+  async function saveListing() {
+    const value = listingInput(form);
+    let id = editing?.id;
+    let uploaded = editing?.uploaded || 0;
+    if (id) {
+      await result(db.rpc('edit_listing', {
+        listing_uuid: id, new_title: value.title, new_description: value.description,
+        new_price: value.price_cents, new_category: value.category, new_city: value.city, new_kind: value.kind,
+      }));
+    } else {
+      const row = await result(db.from('listings').insert({ ...value, seller_id: user }).select('id').single());
+      id = row.id;
+      setEditing({ id, uploaded: 0 });
+    }
+    for (const asset of pickedPhotos) {
+      const bytes = await (await fetch(asset.uri)).arrayBuffer();
+      await result(db.storage.from('listing-photos').upload(id + '/' + (uploaded + 1),
+        bytes, { contentType: asset.mimeType }));
+      uploaded += 1;
+      setEditing({ id, uploaded });
+      setPickedPhotos(previous => previous.slice(1));
+    }
+    setForm(emptyListing);
+    setEditing(null);
+    setPickedPhotos([]);
+    setNotice('Annuncio salvato e inviato in moderazione.');
+  }
+
+  async function edit(item) {
+    setForm({ title: item.title, description: item.description, city: item.city,
+      price: (item.price_cents / 100).toFixed(2), category: item.category, kind: item.kind });
+    const photos = await result(db.storage.from('listing-photos').list(item.id, { limit: 6 }));
+    const lastSlot = Math.max(0, ...photos.filter(photo => photo.id).map(photo => Number(photo.name) || 0));
+    setEditing({ id: item.id, uploaded: lastSlot });
+    setPickedPhotos([]);
+    go('Vendi');
+  }
+
+  const requireProfile = () => <View style={s.card}><Text>Accedi e completa il profilo per continuare.</Text>
+    <Button label="Apri il profilo" onPress={() => go('Profilo')} /></View>;
+  const link = (url) => run(() => Linking.openURL(url));
+  const fieldFor = (key, label, options) => <Field label={label} value={form[key]}
+    onChangeText={value => setForm(previous => ({ ...previous, [key]: value }))} {...options} />;
+
+  return <SafeAreaView style={s.root}>
+    <View style={s.header}><View style={s.headerInside}>
+      <Text accessibilityRole="header" style={s.brand}>EVENTI E FIERE <Text style={s.market}>MARKET</Text></Text>
+      <Button quiet label="Fiere e prenotazioni" onPress={() => link(website)} />
+    </View></View>
+    <ScrollView keyboardShouldPersistTaps="handled" contentContainerStyle={s.body}>
+      {notice ? <Text accessibilityLiveRegion="polite" style={s.notice}>{notice}</Text> : null}
+      {!db && <Text style={s.notice}>Ambiente di sviluppo. Per attivare account e annunci, configura Supabase.</Text>}
+      {tab === 'Profilo' && adminOpen && canAdmin ? <AdminPanel Button={Button} Field={Field} styles={s}
+        run={run} busy={busy} photosFor={photosFor} onClose={() => setAdminOpen(false)} /> : detail ? <>
+        <Button quiet label="Torna agli annunci" onPress={() => setDetail(null)} />
+        <Text style={s.hero}>{detail.title}</Text>
+        <Text style={s.price}>{euro.format(detail.price_cents / 100)}</Text>
+        <Text style={s.meta}>{kinds[detail.kind]} · {detail.category} · {detail.city}</Text>
+        <ScrollView horizontal>{detailPhotos.map(uri => <Image key={uri} source={{ uri }} style={s.detailImage} />)}</ScrollView>
+        <Text style={s.copy}>{detail.description}</Text>
+        {profile ? <>
+          {detail.seller_id !== user && <>
+            <Button disabled={busy} label="Scrivi al venditore" onPress={() => run(async () => {
+              const id = await result(db.rpc('start_conversation', { listing_uuid: detail.id }));
+              await openConversation(id, detail.seller_id);
+              setDetail(null);
+              setTab('Chat');
+            })} />
+            <Button quiet disabled={busy} label="Blocca venditore" onPress={() => run(async () => {
+              await result(db.from('user_blocks').insert({ blocked_id: detail.seller_id }));
+              setNotice('Venditore bloccato per i nuovi messaggi.');
+            })} />
+          </>}
+          <Button quiet disabled={busy} label={tab === 'Preferiti' ? 'Rimuovi dai preferiti' : 'Aggiungi ai preferiti'}
+            onPress={() => run(async () => {
+              if (tab === 'Preferiti') {
+                await result(db.from('favorites').delete().eq('user_id', user).eq('listing_id', detail.id));
+                await loadFavorites();
+                setDetail(null);
+              } else {
+                await result(db.from('favorites').upsert({ user_id: user, listing_id: detail.id }, { ignoreDuplicates: true }));
+                setNotice('Annuncio aggiunto ai preferiti.');
+              }
+            })} />
+          <Field label="Motivo della segnalazione" value={report} onChangeText={setReport} maxLength={500} />
+          <Button quiet disabled={busy || report.trim().length < 5} label="Segnala annuncio"
+            onPress={() => run(async () => {
+              await result(db.from('reports').insert({ listing_id: detail.id, reason: report.trim() }));
+              setReport('');
+              setNotice('Segnalazione inviata.');
+            })} />
+        </> : requireProfile()}
+      </> : tab === 'Home' ? <>
+        <View style={s.heroPanel}><Text style={s.hero}>Il mercatino che non chiude mai.</Text>
+          <Text style={s.copy}>Compra, vendi e scopri le prossime fiere.</Text></View>
+        <View style={s.card}>
+          <Field label="Cerca per titolo" value={filters.q} maxLength={80}
+            onChangeText={q => setFilters({ ...filters, q })} placeholder="Cosa stai cercando?" />
+          <Field label="Città" value={filters.city} maxLength={100} onChangeText={city => setFilters({ ...filters, city })} />
+          <View style={s.priceFilters}>
+            <Field label="Prezzo minimo (€)" keyboardType="decimal-pad" value={filters.min} onChangeText={min => setFilters({ ...filters, min })} />
+            <Field label="Prezzo massimo (€)" keyboardType="decimal-pad" value={filters.max} onChangeText={max => setFilters({ ...filters, max })} />
+          </View>
+          <Choices values={Object.fromEntries(['', ...categories].map(category => [category, category || 'Tutte']))}
+            value={filters.category} onChange={category => setFilters({ ...filters, category })} />
+          <Button disabled={busy || !db} label="Cerca annunci" onPress={() => run(() => catalogPage(filters, 0))} />
+        </View>
+        <Text style={s.heading}>Annunci</Text>
+        {catalog.map(item => <Listing key={item.id} item={item} onOpen={() => openListing(item)} />)}
+        {db && !busy && !catalog.length && <Text>Nessun annuncio corrispondente.</Text>}
+        {more && <Button quiet disabled={busy} label="Altri annunci" onPress={() => run(() => catalogPage(applied, catalog.length))} />}
+        <Button quiet label="Visita il marketplace storico" onPress={() => link(oldMarket)} />
+      </> : tab === 'Vendi' ? <>
+        <Text style={s.hero}>{editing ? 'Modifica annuncio' : 'Pubblica gratuitamente'}</Text>
+        {!profile ? requireProfile() : <View style={s.card}>
+          <Choices values={kinds} value={form.kind} onChange={kind => setForm({ ...form, kind })} />
+          {fieldFor('title', 'Titolo', { maxLength: 120 })}
+          {fieldFor('description', 'Descrizione', { maxLength: 5000, multiline: true })}
+          {fieldFor('city', 'Città', { maxLength: 100 })}
+          {fieldFor('price', form.kind === 'wanted' ? 'Budget (€)' : 'Prezzo (€)', { keyboardType: 'decimal-pad' })}
+          <Choices values={Object.fromEntries(categories.map(category => [category, category]))} value={form.category}
+            onChange={category => setForm({ ...form, category })} />
+          <View style={s.row}>{pickedPhotos.map((asset, index) => <Pressable key={index} disabled={busy}
+            accessibilityRole="button" accessibilityLabel={'Rimuovi foto ' + (index + 1)}
+            onPress={() => setPickedPhotos(previous => previous.filter((_, position) => position !== index))}>
+            <Image source={{ uri: asset.uri }} style={s.thumbnail} />
+          </Pressable>)}</View>
+          {(!editing || editing.uploaded < 6) && <Button quiet disabled={busy || pickedPhotos.length + (editing?.uploaded || 0) >= 6}
+            label="Aggiungi foto" onPress={() => run(choosePhotos)} />}
+          <Button disabled={busy} label="Invia in moderazione" onPress={() => run(saveListing)} />
+          {editing && <Button quiet disabled={busy} label="Inizia un nuovo annuncio" onPress={() => {
+            setEditing(null); setForm(emptyListing); setPickedPhotos([]);
+          }} />}
+        </View>}
+      </> : tab === 'Preferiti' ? <>
+        <Text style={s.hero}>Preferiti</Text>
+        {!profile ? requireProfile() : favorites.length ?
+          favorites.map(item => <Listing item={item} key={item.id} onOpen={() => openListing(item)} />) :
+          <Text>Salva qui gli annunci che vuoi ritrovare.</Text>}
+      </> : tab === 'Chat' ? <>
+        <Text style={s.hero}>Chat</Text>
+        <Text>Non inviare codici, dati bancari o pagamenti fuori dalla piattaforma.</Text>
+        {!profile ? requireProfile() : conversation ? <>
+          <Button quiet label="Tutte le conversazioni" onPress={() => go('Chat')} />
+          <Button quiet label="Aggiorna messaggi" disabled={busy}
+            onPress={() => run(() => openConversation(conversation.id, conversation.recipient))} />
+          {messages.map(item => <View key={item.id} style={s.card}>
+            <Text style={s.meta}>{item.sender_id === user ? 'Tu' : 'Interlocutore'}</Text>
+            <Text>{item.body}</Text>
+          </View>)}
+          <Field label="Scrivi un messaggio" value={message} onChangeText={setMessage} maxLength={2000} multiline />
+          <Button disabled={busy || !message.trim()} label="Invia" onPress={() => run(async () => {
+            await result(db.rpc('send_message', { conversation_uuid: conversation.id, message_body: message }));
+            setMessage('');
+            await openConversation(conversation.id, conversation.recipient);
+          })} />
+        </> : conversations.length ? conversations.map(item => <Button quiet key={item.id}
+          label={item.listings?.title || 'Conversazione'} disabled={busy}
+          onPress={() => run(() => openConversation(item.id, item.buyer_id === user ? item.seller_id : item.buyer_id))} />)
+          : <Text>Apri un annuncio per contattare il venditore.</Text>}
+      </> : <>
+        <Text style={s.hero}>Profilo</Text>
+        {(!session || mode === 'newPassword') ? <View style={s.card}>
+          {mode !== 'newPassword' && <Field label="Email" value={email} onChangeText={setEmail}
+            keyboardType="email-address" autoCapitalize="none" />}
+          {mode !== 'recover' && <Field label="Password" value={password} onChangeText={setPassword} secureTextEntry />}
+          <Button disabled={busy || !db} label={{ login: 'Accedi', register: 'Registrati', recover: 'Invia link di recupero',
+            newPassword: 'Salva nuova password' }[mode]} onPress={() => run(submitAccount)} />
+          {mode !== 'newPassword' && <Choices values={{ login: 'Accedi', register: 'Crea account', recover: 'Password dimenticata' }}
+            value={mode} onChange={setMode} />}
+        </View> : <>
+          <View style={s.card}>
+            {founder && <Text style={s.heading}>Venditore Fondatore · {founder}</Text>}
+            {canAdmin && <Button quiet disabled={busy} label="Amministrazione" onPress={() => setAdminOpen(true)} />}
+            <Field label="Nome pubblico" value={displayName} onChangeText={setDisplayName} maxLength={80} />
+            <Choices values={{ private: 'Privato', professional: 'Professionale' }} value={sellerType} onChange={setSellerType} />
+            <Button disabled={busy} label="Salva profilo" onPress={() => run(saveProfile)} />
+            <Button quiet disabled={busy} label="Esci" onPress={() => run(async () => {
+              await result(db.auth.signOut()); setMode('login'); setDetail(null);
+            })} />
+          </View>
+          {profile && <>
+            <Text style={s.heading}>I tuoi annunci</Text>
+            <Button quiet label="Aggiorna i tuoi annunci" disabled={busy} onPress={() => run(loadOwn)} />
+            {own.map(item => <View style={s.card} key={item.id}>
+              <Text style={s.heading}>{item.title}</Text><Text>{states[item.status]}</Text>
+              {['pending', 'active', 'rejected'].includes(item.status) && <View style={s.row}>
+                <Button quiet label="Modifica" disabled={busy} onPress={() => run(() => edit(item))} />
+                {item.status === 'active' && <Button quiet label="Segna venduto" disabled={busy} onPress={() => run(async () => {
+                  await result(db.rpc('close_listing', { listing_uuid: item.id, final_status: 'sold' })); await loadOwn();
+                })} />}
+                <Button quiet label="Ritira annuncio" disabled={busy} onPress={() => run(async () => {
+                  await result(db.rpc('close_listing', { listing_uuid: item.id, final_status: 'withdrawn' })); await loadOwn();
+                })} />
+              </View>}
+            </View>)}
+          </>}
+        </>}
+      </>}
+      {busy && <Text accessibilityLiveRegion="polite" style={s.meta}>Operazione in corso…</Text>}
+    </ScrollView>
+    <View style={s.nav}>{tabs.map(name => <Pressable key={name} accessibilityRole="tab"
+      accessibilityState={{ selected: tab === name }} onPress={() => go(name)} style={[s.navTab, name === 'Vendi' && s.sell]}>
+      <Text style={name === 'Vendi' ? s.buttonText : tab === name ? s.selected : s.quietText}>{name}</Text>
+    </Pressable>)}</View>
+  </SafeAreaView>;
+}
+
+export default function App() {
+  return <SafeAreaProvider><Marketplace /></SafeAreaProvider>;
+}
+
+const s = StyleSheet.create({
+  root: { flex: 1, backgroundColor: '#faf7f5' },
+  header: { backgroundColor: '#fff', borderBottomWidth: 1, borderColor: '#eaddd8' },
+  headerInside: { width: '100%', maxWidth: 900, alignSelf: 'center', padding: 14, gap: 8,
+    flexDirection: 'row', flexWrap: 'wrap', justifyContent: 'space-between', alignItems: 'center' },
+  brand: { color: red, fontSize: 20, fontWeight: '900' },
+  market: { color: '#28201f' },
+  body: { padding: 16, paddingBottom: 32, gap: 16, width: '100%', maxWidth: 900, alignSelf: 'center' },
+  heroPanel: { padding: 24, gap: 10, borderRadius: 22, backgroundColor: '#f7e5df' },
+  hero: { fontSize: 37, fontWeight: '900', color: '#221719' },
+  copy: { fontSize: 16, lineHeight: 24, color: '#3e3130' },
+  heading: { fontSize: 20, fontWeight: '800', color: '#221719' },
+  price: { color: red, fontSize: 23, fontWeight: '800' },
+  meta: { color: '#695a59', fontSize: 13 },
+  field: { gap: 5, flexGrow: 1 },
+  label: { color: '#35292a', fontWeight: '700' },
+  input: { padding: 12, borderWidth: 1, borderColor: '#cbbab6', borderRadius: 10, minHeight: 46, color: '#221719' },
+  priceFilters: { flexDirection: 'row', flexWrap: 'wrap', gap: 12 },
+  row: { flexDirection: 'row', flexWrap: 'wrap', gap: 8 },
+  chip: { paddingHorizontal: 13, paddingVertical: 11, borderRadius: 22, backgroundColor: '#f4eeeb' },
+  chipSelected: { backgroundColor: red },
+  card: { backgroundColor: '#fff', borderWidth: 1, borderColor: '#eaded9', padding: 16, borderRadius: 16, gap: 12 },
+  stack: { gap: 7 },
+  cardImage: { width: '100%', height: 224, borderRadius: 12, backgroundColor: '#f4eeeb' },
+  detailImage: { width: 240, height: 224, marginRight: 10, borderRadius: 12 },
+  thumbnail: { width: 75, height: 75, borderRadius: 8 },
+  notice: { color: '#491e24', padding: 14, borderRadius: 12, backgroundColor: '#fae5e8' },
+  button: { minHeight: 44, paddingHorizontal: 14, paddingVertical: 11, alignItems: 'center',
+    justifyContent: 'center', backgroundColor: red, borderRadius: 12 },
+  quiet: { backgroundColor: '#f4eeeb' },
+  buttonText: { color: 'white', fontWeight: '800' },
+  quietText: { color: '#302526', fontWeight: '700' },
+  disabled: { opacity: 0.55 },
+  nav: { padding: 8, gap: 3, backgroundColor: '#fff', borderTopWidth: 1,
+    borderColor: '#eaddd8', flexDirection: 'row', width: '100%', justifyContent: 'center' },
+  navTab: { minHeight: 44, flex: 1, maxWidth: 170, justifyContent: 'center', alignItems: 'center' },
+  sell: { borderRadius: 12, backgroundColor: red },
+  selected: { color: red, fontWeight: '900' },
+});

@@ -1,7 +1,7 @@
 // src/ProductDetailsScreen.js
 import React, { useEffect, useState } from "react";
 import { View, Text, ActivityIndicator, TouchableOpacity, Image, ScrollView } from "react-native";
-import { fetchProduct } from "../api";
+import { fetchProduct } from "./api";
 
 export default function ProductDetailsScreen({ productId, onBack }) {
   const [loading, setLoading] = useState(true);

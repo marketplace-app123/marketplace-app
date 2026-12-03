@@ -1,69 +1,31 @@
-// api.js
-import axios from "axios";
-import { API_BASE_URL, API_KEYS } from "./config";
+import axios from 'axios';
 
-// istanza axios con timeout e baseURL
-const api = axios.create({
-  baseURL: API_BASE_URL,
+const store = axios.create({
+  baseURL: 'https://marketplace.eventiefiere.com/wp-json/wc/store/v1',
   timeout: 15000,
 });
 
-// helper: aggiunge le chiavi a ogni chiamata
-function withAuthParams(params = {}) {
-  return {
-    ...params,
-    consumer_key: API_KEYS.consumerKey,
-    consumer_secret: API_KEYS.consumerSecret,
-  };
-}
-
-// Categorie di primo livello (parent = 0)
 export async function fetchRootCategories() {
-  const res = await api.get("/products/categories", {
-    params: withAuthParams({
-      per_page: 100,
-      parent: 0,
-      orderby: "name",
-      order: "asc",
-      hide_empty: false,
-    }),
-  });
-  return res.data;
+  const { data } = await store.get('/products/categories', { params: { per_page: 100 } });
+  return data.filter(category => category.parent === 0);
 }
 
-// Sottocategorie per una categoria padre
-export async function fetchSubcategories(parentId) {
-  const res = await api.get("/products/categories", {
-    params: withAuthParams({
-      per_page: 100,
-      parent: parentId,
-      orderby: "name",
-      order: "asc",
-      hide_empty: false,
-    }),
-  });
-  return res.data;
+export async function fetchSubcategories(parent) {
+  const { data } = await store.get('/products/categories', { params: { per_page: 100 } });
+  return data.filter(category => category.parent === Number(parent));
 }
 
-// Prodotti per id categoria
-export async function fetchProductsByCategory(categoryId) {
-  const res = await api.get("/products", {
-    params: withAuthParams({
-      per_page: 20,
-      page: 1,
-      category: categoryId, // WooCommerce attende l'ID categoria
-      status: "publish",
-      orderby: "date",
-      order: "desc",
-    }),
-  });
-  return res.data;
+function legacyProduct(product) {
+  const { price, currency_minor_unit } = product.prices;
+  return { ...product, price: String(Number(price) / 10 ** currency_minor_unit) };
 }
 
-// Dettaglio prodotto
-export async function fetchProduct(productId) {
-  const res = await api.get(`/products/${productId}`, {
-    params: withAuthParams(),
-  });
-  return res.data;
+export async function fetchProductsByCategory(category) {
+  const { data } = await store.get('/products', { params: { category, per_page: 20 } });
+  return data.map(legacyProduct);
+}
+
+export async function fetchProduct(id) {
+  const { data } = await store.get('/products/' + encodeURIComponent(id));
+  return legacyProduct(data);
 }

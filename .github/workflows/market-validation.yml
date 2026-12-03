@@ -1,0 +1,30 @@
+name: Eventi e Fiere Market validation
+on:
+  workflow_dispatch:
+  pull_request:
+    branches: [eventiefiere-market-v3]
+  push:
+    branches: [eventiefiere-market-v3]
+    paths-ignore: ['**.md']
+permissions:
+  contents: read
+jobs:
+  validate:
+    runs-on: ubuntu-latest
+    env:
+      CI: '1'
+      EXPO_NO_TELEMETRY: '1'
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+          cache: npm
+      - run: npm ci
+      - run: npm test
+      - run: npm run export:web
+      - run: npx expo export --platform android --platform ios --output-dir dist-native
+      - uses: actions/upload-artifact@v4
+        with:
+          name: marketplace-web
+          path: dist/

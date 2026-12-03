@@ -1,0 +1,16 @@
+{
+  "id": "/",
+  "name": "Eventi e Fiere Market",
+  "short_name": "EF Market",
+  "lang": "it",
+  "description": "Il mercatino che non chiude mai.",
+  "start_url": "/",
+  "scope": "/",
+  "display": "standalone",
+  "background_color": "#faf7f5",
+  "theme_color": "#b91d32",
+  "icons": [
+    { "src": "/market-icon-192.png", "sizes": "192x192", "type": "image/png" },
+    { "src": "/market-icon-512.png", "sizes": "512x512", "type": "image/png" }
+  ]
+}

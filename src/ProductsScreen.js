@@ -1,7 +1,7 @@
 // src/ProductsScreen.js
 import React, { useEffect, useState } from "react";
 import { View, Text, ActivityIndicator, TouchableOpacity, FlatList, Image } from "react-native";
-import { fetchProductsByCategory } from "../api";
+import { fetchProductsByCategory } from "./api";
 
 function formatPrice(p) {
   if (!p) return "";

@@ -1,7 +1,7 @@
 // src/SubcategoriesScreen.js
 import React, { useEffect, useState } from "react";
 import { View, Text, ActivityIndicator, TouchableOpacity, FlatList } from "react-native";
-import { fetchSubcategories } from "../api";
+import { fetchSubcategories } from "./api";
 
 export default function SubcategoriesScreen({ parentCategory, onBack, onSelectSubcategory }) {
   const [loading, setLoading] = useState(true);
