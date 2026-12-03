@@ -79,7 +79,7 @@ Per mostrare la scelta Spedizione nel checkout della build di collaudo, impostar
 
 ### Verifica degli account fornitore
 
-Impostare sul server di collaudo le variabili `MARKET_STRIPE_TEST_KEY`, `MARKET_SENDCLOUD_API_KEY` e `MARKET_SENDCLOUD_API_SECRET` tramite un gestore di segreti. Avviare `node scripts/check-market-providers.mjs`.
+Impostare sul server di collaudo le variabili `MARKET_STRIPE_TEST_KEY`, `MARKET_SENDCLOUD_API_KEY` e `MARKET_SENDCLOUD_API_SECRET` tramite un gestore di segreti. Avviare `node scripts/check-market-providers.mjs`. L’opzione `--sendcloud-only` controlla soltanto tariffe a domicilio, punti di ritiro e tariffe del primo punto disponibile. Se è disponibile un codice di tracciamento di prova, impostare `MARKET_SENDCLOUD_TEST_TRACKING_CODE` per includere anche la lettura degli eventi. Il controllo riporta i conteggi e non crea spedizioni o etichette.
 
 Lo script accetta esclusivamente una chiave Stripe `sk_test_`, apre una sessione di test da 17,70 € senza completare il pagamento e richiede a Sendcloud le tariffe a domicilio per un pacco di prova da Codevilla a Roma. La verifica Sendcloud consulta le tariffe del proprio account, senza creare spedizioni. La console riporta solo l’esito e il numero di tariffe. Se manca una credenziale o una verifica non riesce, il comando termina con errore. I due fornitori vengono provati indipendentemente.
 

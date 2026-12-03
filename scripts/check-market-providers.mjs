@@ -34,19 +34,33 @@ async function checkSendcloud() {
   const apiSecret = settings.MARKET_SENDCLOUD_API_SECRET;
   if (!apiKey || !apiSecret) return 'credenziali mancanti';
   const client = sendcloud({ apiKey, apiSecret });
-  const rates = await client.rates({
-    fromPostalCode: '27050', toPostalCode: '00144', delivery: 'home',
+  const parcel = {
+    fromPostalCode: '27050', toPostalCode: '00144',
     packages: [{ weightGrams: 500, lengthCm: 20, widthCm: 15, heightCm: 8 }],
-  });
-  if (!rates.length) {
-    process.exitCode = 1;
-    return 'API raggiunta, nessuna tariffa EUR disponibile per il pacco di prova';
+  };
+  const [rates, points] = await Promise.all([
+    client.rates({ ...parcel, delivery: 'home' }),
+    client.servicePoints({ postal: parcel.toPostalCode }),
+  ]);
+  const result = [rates.length + ' tariffe EUR a domicilio', points.length + ' punti di ritiro attivi'];
+  if (!rates.length || !points.length) process.exitCode = 1;
+  if (points.length) {
+    const pickupRates = await client.rates({ ...parcel, delivery: 'pickup', servicePointId: points[0].id });
+    result.push(pickupRates.length + ' tariffe EUR per il primo punto');
+    if (!pickupRates.length) process.exitCode = 1;
   }
-  return rates.length + ' tariffe EUR per la tratta di prova';
+  if (settings.MARKET_SENDCLOUD_TEST_TRACKING_CODE) {
+    const events = await client.tracking(settings.MARKET_SENDCLOUD_TEST_TRACKING_CODE);
+    result.push(events.length + ' eventi di tracciamento di prova');
+    if (!events.length) process.exitCode = 1;
+  }
+  return result.join(' · ');
 }
 
+const [, , mode] = process.argv;
 const checks = [['Stripe', checkStripe], ['Sendcloud', checkSendcloud]]
-  .filter(([name]) => process.argv[2] !== '--stripe-only' || name === 'Stripe');
+  .filter(([name]) => mode !== '--stripe-only' || name === 'Stripe')
+  .filter(([name]) => mode !== '--sendcloud-only' || name === 'Sendcloud');
 const results = await Promise.allSettled(checks.map(([, check]) => check()));
 for (const [index, outcome] of results.entries()) {
   const [name] = checks[index];
