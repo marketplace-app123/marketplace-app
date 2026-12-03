@@ -12,7 +12,7 @@
 | Area | Stato |
 | --- | --- |
 | App, web e PWA | Interfaccia italiana con Home, Preferiti, Vendi, Chat, Profilo e accesso al calendario ufficiale. Catalogo paginato con filtri titolo, città, categoria e prezzo. Avvio della struttura web offline. |
-| Account | Registrazione, login e recupero via Supabase, profilo privato/professionale, vetrina e richieste di esportazione o eliminazione. Le richieste arrivano all'amministrazione, mentre l'evasione rimane operativa. |
+| Account | Registrazione, login e recupero via Supabase, profilo privato/professionale, vetrina e richieste di esportazione o eliminazione. L’utente può seguire lo stato delle richieste. L’amministrazione con MFA può prenderle in carico e registrare l’esito, con audit. Consegna dei dati ed eliminazione effettiva restano operazioni riservate da validare prima del lancio. |
 | Annunci | Vendo/Cerco/Lotto, foto, modifica con rientro in moderazione, ritiro e segnatura venduto, condivisione, preferiti, segnalazioni e blocco dei messaggi. |
 | Chat | Accesso limitato ai partecipanti, aggiornamento manuale, regola contro link esterni, rate limit, offerte e controfferte. |
 | Admin | TOTP obbligatorio per i privilegi, moderazione con anteprima foto, segnalazioni, prezzi, quote, data di lancio, conteggi reali e log. Registrazione manuale della partecipazione effettiva, profilo espositore verificato e idoneità calcolata sui giorni configurati. |

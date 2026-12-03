@@ -47,6 +47,12 @@ test('migrations enforce ownership, moderation, chat visibility, blocking and pr
       await pg.exec("reset role; set role authenticated; select set_config('request.jwt.claim.sub','" + id + "',false)");
     }
     await actAs(buyer);
+    const privacyRpc = "select public.request_market_privacy('export') as id";
+    const privacyId = (await pg.query(privacyRpc)).rows[0].id;
+    assert.equal((await pg.query(privacyRpc)).rows[0].id, privacyId);
+    await pg.query("insert into public.privacy_requests(kind) values('deletion')");
+    await assert.rejects(pg.query("update public.privacy_requests set state='completed'"), /permission denied/);
+    await assert.rejects(pg.query("select public.set_market_privacy_state($1,'processing')", [privacyId]), /riservato/);
     await assert.rejects(pg.query("update public.listings set status='sold' where id=$1", [listing]), /permission denied/);
     await assert.rejects(pg.query("select public.close_listing($1,'sold')", [listing]), /non modificabile/);
     const start = "select public.start_conversation($1) as id";
@@ -105,7 +111,20 @@ test('migrations enforce ownership, moderation, chat visibility, blocking and pr
     await pg.query('insert into public.market_admins values ($1)', [outsider]);
     await actAs(outsider);
     await assert.rejects(pg.query("select public.moderate_listing($1,true)", [listing]), /riservato/);
+    assert.equal((await pg.query('select id from public.privacy_requests')).rows.length, 0);
+    await assert.rejects(pg.query("select public.set_market_privacy_state($1,'processing')", [privacyId]), /riservato/);
     await pg.exec("select set_config('request.jwt.claim.aal','aal2',false)");
+    await assert.rejects(pg.query("select public.set_market_privacy_state($1,'completed')", [privacyId]), /stato/);
+    await pg.query("select public.set_market_privacy_state($1,'processing')", [privacyId]);
+    await pg.query("select public.set_market_privacy_state($1,'completed')", [privacyId]);
+    assert.deepEqual((await pg.query("select details->>'state' as state from public.admin_activity where target=$1 order by id", [privacyId])).rows,
+      [{ state: 'processing' }, { state: 'completed' }]);
+    await actAs(buyer);
+    assert.deepEqual((await pg.query('select state from public.privacy_requests where id=$1', [privacyId])).rows,
+      [{ state: 'completed' }]);
+    assert.notEqual((await pg.query(privacyRpc)).rows[0].id, privacyId);
+    await actAs(outsider);
+
     await pg.query("select public.moderate_listing($1,true)", [listing]);
     await pg.query("select public.confirm_exhibitor_attendance($1,'tucano-1',now()-interval '29 days')",[seller]);
     await pg.query("select public.confirm_exhibitor_attendance($1,'tucano-2',now()-interval '31 days')",[buyer]);
@@ -130,9 +149,9 @@ test('migrations enforce ownership, moderation, chat visibility, blocking and pr
     assert.equal((await pg.query('select number from public.founding_sellers')).rows[0].number, 1);
     await pg.query('insert into public.listing_social_consents(listing_id) values ($1)', [listing]);
     await pg.query("insert into public.privacy_requests(kind) values ('export')");
-    await assert.rejects(pg.query("insert into public.privacy_requests(kind,state) values ('deletion','completed')"), /row-level security/);
+    await assert.rejects(pg.query("insert into public.privacy_requests(kind,state) values ('deletion','completed')"), /permission denied/);
     await actAs(buyer);
-    assert.deepEqual((await pg.query('select * from public.privacy_requests')).rows, []);
+    assert.deepEqual((await pg.query('select id from public.privacy_requests where requester_id=$1', [seller])).rows, []);
     await assert.rejects(pg.query("select public.claim_social_job('facebook')"), /permission denied/);
     await actAs(outsider);
     await pg.query("select public.enqueue_social($1,'facebook',now())", [listing]);

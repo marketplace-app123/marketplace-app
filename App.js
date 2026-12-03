@@ -1,3 +1,4 @@
+import PrivacyRequests from './src/PrivacyRequests';
 import FairCalendar from './src/FairCalendar';
 import ListingFairs, { ListingFairDetails, listingFairDays } from './src/ListingFairs';
 import React, { useEffect, useRef, useState } from 'react';
@@ -104,7 +105,6 @@ function Marketplace() {
   const [pickedFairDays, setPickedFairDays] = useState([]);
   const [fairPickup, setFairPickup] = useState(false);
   const [calendarOpen, setCalendarOpen] = useState(false);
-  const [privacyConfirm, setPrivacyConfirm] = useState(false);
   const [conversations, setConversations] = useState([]);
   const [conversation, setConversation] = useState(null);
   const [messages, setMessages] = useState([]);
@@ -557,25 +557,8 @@ function Marketplace() {
             })} />
           </View>
           {profile && <>
-            <View style={s.card}>
-              <Text style={s.heading}>Dati personali</Text>
-              <Button quiet disabled={busy} label="Richiedi l’esportazione dei dati" onPress={() => run(async () => {
-                await result(db.from('privacy_requests').insert({ kind: 'export' }));
-                setNotice('Richiesta di esportazione registrata.');
-              })} />
-              <Button quiet disabled={busy} label="Richiedi l’eliminazione dell’account" onPress={() => setPrivacyConfirm(true)} />
-              {privacyConfirm && <>
-                <Text>La richiesta sarà verificata prima di intervenire sul tuo account.</Text>
-                <View style={s.row}>
-                  <Button quiet label="Annulla" onPress={() => setPrivacyConfirm(false)} />
-                  <Button disabled={busy} label="Conferma richiesta" onPress={() => run(async () => {
-                    await result(db.from('privacy_requests').insert({ kind: 'deletion' }));
-                    setPrivacyConfirm(false);
-                    setNotice('Richiesta di eliminazione registrata.');
-                  })} />
-                </View>
-              </>}
-            </View>
+            <PrivacyRequests key={user} user={user} Button={Button} styles={s} run={run}
+              busy={busy} setNotice={setNotice} />
             {sandboxCheckoutAvailable && <SandboxOrders user={user} Button={Button} Choices={Choices} Field={Field} styles={s} run={run} busy={busy} />}
             <Text style={s.heading}>I tuoi annunci</Text>
             <Button quiet label="Aggiorna i tuoi annunci" disabled={busy} onPress={() => run(loadOwn)} />

@@ -1,6 +1,7 @@
 import React, { useEffect, useState } from 'react';
 import { Image, ScrollView, Text, View } from 'react-native';
 import { db, result } from './supabase';
+import { privacyKinds, privacyStates } from './PrivacyRequests';
 import { parsePrice } from './market-rules.mjs';
 
 const labels = {
@@ -37,7 +38,7 @@ export default function AdminPanel({ Button, Field, styles: s, run, busy, onClos
       result(db.from('promotion_prices').select('*').order('code')),
       result(db.from('listings').select('*').eq('status', 'pending').order('created_at').limit(50)),
       result(db.from('reports').select('*').order('created_at', { ascending: false }).limit(50)),
-      result(db.from('privacy_requests').select('*').order('created_at', { ascending: false }).limit(50)),
+      result(db.from('privacy_requests').select('*').in('state', ['open', 'processing']).order('created_at').limit(50)),
     ]);
     setCounts(stats);
     setSettings(policy);
@@ -130,12 +131,21 @@ export default function AdminPanel({ Button, Field, styles: s, run, busy, onClos
         })} />
         {attendanceNotice ? <Text>{attendanceNotice}</Text> : null}
       </View>
-      <Text style={s.heading}>Richieste privacy</Text>
-      {!privacy.length && <Text>Nessuna richiesta registrata.</Text>}
+      <Text style={s.heading}>Richieste privacy da evadere</Text>
+      <Text>Registra l’esito dopo aver gestito la richiesta tramite il canale riservato.</Text>
+      {!privacy.length && <Text>Nessuna richiesta da evadere.</Text>}
       {privacy.map(request => <View style={s.card} key={request.id}>
-        <Text>{request.kind === 'deletion' ? 'Eliminazione account' : 'Esportazione dati'}</Text>
+        <Text>{privacyKinds[request.kind]} · {privacyStates[request.state]}</Text>
         <Text selectable>ID profilo: {request.requester_id}</Text>
         <Text>{new Date(request.created_at).toLocaleDateString('it-IT')}</Text>
+        {(request.state === 'open' ? [['processing', 'Prendi in carico']]
+          : [['completed', 'Registra evasione'], ['rejected', 'Registra diniego']]
+        ).map(([state, label]) => <Button key={state} quiet disabled={busy} label={label}
+          onPress={() => run(async () => {
+            await result(db.rpc('set_market_privacy_state', { request_uuid: request.id, next_state: state }));
+            await load();
+          })} />)}
+
       </View>)}
       {settings && <View style={s.card}>
         <Text style={s.heading}>Condizioni commerciali</Text>
