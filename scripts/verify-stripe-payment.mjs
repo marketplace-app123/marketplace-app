@@ -47,14 +47,18 @@ export async function verifyStripePayment({ stripeKey, supabaseUrl, publishableK
 
     let stage = 'apertura della pagina';
     browser = await chromium.launch();
+    const page = await browser.newPage({ locale: 'en-US' });
     try {
-      const page = await browser.newPage({ locale: 'en-US' });
-      await page.goto(checkout.url, { waitUntil: 'domcontentloaded' });
+      const loaded = await page.goto(checkout.url, { waitUntil: 'domcontentloaded' });
+      assert.ok(loaded?.ok(), 'La pagina Checkout non è disponibile');
       stage = 'compilazione carta di test';
-      const card = page.locator('#cardNumber');
-      const cardChoice = page.getByRole('radio', { name: /^card$/i });
-      if (!(await card.isVisible()) && await cardChoice.isVisible()) await cardChoice.click();
-      await card.fill('4242424242424242', { timeout: 20000 });
+      const card = page.locator('#cardNumber, input[autocomplete="cc-number"]').first();
+      const cardChoice = page.getByRole('radio', { name: /^card$/i })
+        .or(page.getByRole('button', { name: /^card$/i }))
+        .or(page.getByTestId('card-accordion-item-button')).first();
+      await card.or(cardChoice).first().waitFor({ state: 'visible', timeout: 20000 });
+      if (!(await card.isVisible())) await cardChoice.click();
+      await card.fill('4242424242424242', { timeout: 12000 });
       await page.locator('#cardExpiry').fill('12' + String(new Date().getFullYear() + 2).slice(-2));
       await page.locator('#cardCvc').fill('123');
       const email = page.locator('#email');
@@ -66,6 +70,13 @@ export async function verifyStripePayment({ stripeKey, supabaseUrl, publishableK
       stage = 'invio del pagamento di prova';
       await page.getByRole('button', { name: /^(pay|paga)( |$)/i }).click({ timeout: 12000 });
     } catch {
+      const status = await page.evaluate(() => ({
+        fields: ['cardNumber','cardExpiry','cardCvc','email'].filter(id => document.getElementById(id)),
+        cardOption: Boolean(document.querySelector('[data-testid="card-accordion-item-button"]')),
+        blocked: /verify you are human|captcha|unusual traffic/i.test(document.body?.innerText ?? ''),
+        unavailable: /could not load|something went wrong|unable to load/i.test(document.body?.innerText ?? ''),
+      })).catch(() => null);
+      console.error('Stripe Checkout sandbox diagnostics: ' + JSON.stringify(status));
       throw new Error('Stripe Checkout sandbox: errore durante ' + stage);
     }
 
