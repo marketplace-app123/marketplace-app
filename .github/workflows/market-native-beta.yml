@@ -1,0 +1,74 @@
+name: Eventi e Fiere Market native beta
+on:
+  workflow_dispatch:
+  push:
+    branches: [eventiefiere-market-v3]
+    paths:
+      - App.js
+      - app.config.js
+      - app.json
+      - assets/**
+      - src/**
+      - package*.json
+      - .github/workflows/market-native-beta.yml
+permissions:
+  contents: read
+env:
+  CI: '1'
+  EXPO_NO_TELEMETRY: '1'
+  APP_VARIANT: preview
+jobs:
+  android:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+          cache: npm
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - run: npm ci
+      - run: npx expo prebuild --platform android --no-install
+      - name: Compile a test APK with bundled JavaScript
+        working-directory: android
+        run: ./gradlew --no-daemon :app:assembleRelease
+      - uses: actions/upload-artifact@v4
+        with:
+          name: marketplace-android-test-apk
+          path: android/app/build/outputs/apk/release/*.apk
+          if-no-files-found: error
+          retention-days: 5
+  ios-simulator:
+    runs-on: macos-15
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+          cache: npm
+      - run: npm ci
+      - run: npx expo prebuild --platform ios --no-install
+      - name: Install native dependencies
+        working-directory: ios
+        run: pod install
+      - name: Compile and package a simulator build
+        working-directory: ios
+        run: |
+          project=EventieFiereMarketBeta
+          xcodebuild -workspace "$project.xcworkspace" -scheme "$project" -configuration Release \
+            -sdk iphonesimulator -destination 'generic/platform=iOS Simulator' \
+            -derivedDataPath "$RUNNER_TEMP/market-ios" CODE_SIGNING_ALLOWED=NO build
+          ditto -c -k --keepParent \
+            "$RUNNER_TEMP/market-ios/Build/Products/Release-iphonesimulator/$project.app" \
+            "$RUNNER_TEMP/market-ios-simulator.zip"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: marketplace-ios-simulator
+          path: ${{ runner.temp }}/market-ios-simulator.zip
+          if-no-files-found: error
+          retention-days: 5
