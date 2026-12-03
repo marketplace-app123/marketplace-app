@@ -1,0 +1,58 @@
+name: Eventi e Fiere Market Android emulator
+on:
+  workflow_dispatch:
+    inputs:
+      apk_run_id:
+        description: Workflow run containing marketplace-android-test-apk
+        required: true
+        default: '47073001555'
+  push:
+    branches: [eventiefiere-market-v3]
+    paths: [.github/workflows/market-android-smoke.yml]
+permissions:
+  contents: read
+  actions: read
+jobs:
+  emulator:
+    runs-on: ubuntu-latest
+    timeout-minutes: 18
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: marketplace-android-test-apk
+          path: ${{ runner.temp }}/market-apk
+          run-id: ${{ inputs.apk_run_id || '47073001555' }}
+          github-token: ${{ github.token }}
+      - name: Enable the runner emulator acceleration
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-market-kvm.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+      - name: Install and launch the APK in an isolated emulator
+        shell: bash
+        run: |
+          set -euo pipefail
+          image='system-images;android-35;google_apis;x86_64'
+          sdkmanager platform-tools emulator "$image"
+          printf 'no\n' | avdmanager create avd --name evf_ci --package "$image"
+          "$ANDROID_HOME/emulator/emulator" -avd evf_ci -no-window -no-audio -no-snapshot \
+            -no-boot-anim -gpu swiftshader_indirect > "$RUNNER_TEMP/market-emulator.log" 2>&1 &
+          timeout 120 adb wait-for-device
+          for attempt in $(seq 1 36); do
+            if [ "$(adb shell getprop sys.boot_completed | tr -d '\r')" = 1 ]; then break; fi
+            sleep 5
+          done
+          test "$(adb shell getprop sys.boot_completed | tr -d '\r')" = 1
+          adb shell input keyevent 82
+          adb install "$RUNNER_TEMP/market-apk/app-release.apk"
+          adb shell am start -W -n com.eventiefiere.market.beta/.MainActivity | tee "$RUNNER_TEMP/market-app-start.log"
+          grep -q 'Status: ok' "$RUNNER_TEMP/market-app-start.log"
+          sleep 5
+          adb shell pidof com.eventiefiere.market.beta
+          adb exec-out screencap -p > "$RUNNER_TEMP/market-android-preview.png"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: marketplace-android-emulator-screenshot
+          path: ${{ runner.temp }}/market-android-preview.png
+          if-no-files-found: error
+          retention-days: 5
