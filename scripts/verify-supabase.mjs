@@ -112,6 +112,62 @@ console.log('Supabase locale: promozione reale a una sessione MFA AAL2 verificat
 console.log('Supabase locale: accesso, Storage privato, moderazione, preferiti, chat e offerte verificati.');
 
 await data(operator.from('commercial_settings').update({ sandbox_orders_enabled:true }).eq('singleton',true));
+const stripeKey = process.env.MARKET_STRIPE_TEST_KEY;
+if (stripeKey) {
+  assert.match(stripeKey, /^sk_test_[a-z0-9]+$/i, 'È richiesta una chiave Stripe di test');
+  const signingSecret = 'whsec_' + randomUUID();
+  const liveSandbox = createSandboxServer({
+    supabaseUrl:url.href, publishableKey:env.ANON_KEY || env.PUBLISHABLE_KEY,
+    serviceKey:env.SERVICE_ROLE_KEY || env.SECRET_KEY, stripeKey,
+    webhookSecret:signingSecret, returnOrigin:'https://example.com',
+  });
+  async function stripe(path, method = 'GET') {
+    const response = await fetch('https://api.stripe.com/v1/' + path, {
+      method, headers: { authorization: 'Bearer ' + stripeKey },
+      redirect:'error', signal:AbortSignal.timeout(10000),
+    });
+    assert.ok(response.ok, 'Stripe sandbox HTTP ' + response.status);
+    return response.json();
+  }
+  try {
+    liveSandbox.listen(0,'127.0.0.1');
+    await once(liveSandbox,'listening');
+    const base = 'http://127.0.0.1:' + liveSandbox.address().port;
+    const { session } = await data(buyer.db.auth.getSession());
+    const response = await fetch(base+'/checkout', {
+      method:'POST',
+      headers:{ authorization:'Bearer '+session.access_token,'content-type':'application/json' },
+      body:JSON.stringify({ listingId:listing.id,offerId:offer,requestId:randomUUID(),fulfillment:'in_person' }),
+    });
+    assert.equal(response.status,200,'Creazione della sessione sandbox');
+    const started = await response.json();
+    assert.match(started.id,/^cs_test_/);
+    assert.equal(started.quote.totalCents,1120);
+    const expired = await stripe('checkout/sessions/' + encodeURIComponent(started.id) + '/expire','POST');
+    assert.equal(expired.livemode,false);
+    assert.equal(expired.status,'expired');
+
+    let event;
+    for (let attempt = 0; attempt < 10 && !event; attempt++) {
+      const feed = await stripe('events?type=checkout.session.expired&limit=100');
+      event = feed.data.find(item => item.livemode === false && item.data?.object?.id === started.id);
+      if (!event) await new Promise(resolve => setTimeout(resolve,1000));
+    }
+    assert.ok(event,'Stripe non ha restituito l’evento di scadenza della sessione');
+    const body = JSON.stringify(event);
+    const timestamp = Math.floor(Date.now()/1000);
+    const signature = 't='+timestamp+',v1='+createHmac('sha256',signingSecret).update(timestamp+'.'+body).digest('hex');
+    const deliver = () => fetch(base+'/webhook',{ method:'POST', headers:{ 'stripe-signature':signature }, body });
+    assert.equal((await deliver()).status,200);
+    assert.equal((await deliver()).status,200);
+    const order = await data(buyer.db.from('sandbox_orders').select('state').eq('id',started.orderId).single());
+    assert.equal(order.state,'expired');
+    console.log('Stripe sandbox: sessione creata e fatta scadere, evento Stripe riprodotto localmente, ordine aggiornato una sola volta.');
+  } finally {
+    await new Promise((resolve,reject) => liveSandbox.close(error => error ? reject(error) : resolve()));
+  }
+}
+
 const secret = 'whsec_local_fixture';
 const checkoutOrigin = 'http://localhost:3000';
 const checkout = createSandboxServer({
