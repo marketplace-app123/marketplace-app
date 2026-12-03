@@ -50,6 +50,11 @@ export default function ListingFairs({ picked, onPick, pickup, onPickup, styles:
     {expanded && <>
       {loadError && <Text>Impossibile caricare le fiere. Chiudi e riapri l’elenco per riprovare.</Text>}
       {days?.length === 0 && <Text>Nessuna fiera disponibile nel calendario.</Text>}
+      {days?.length > 1 && <View style={s.row}>
+        <Button quiet disabled={busy || days.every(row => picked.some(selection => fairDayKey(selection) === fairDayKey(row)))}
+          label="Seleziona tutte le giornate" onPress={() => onPick(days)} />
+        {picked.length > 0 && <Button quiet disabled={busy} label="Azzera selezione" onPress={() => onPick([])} />}
+      </View>}
       {days?.map(row => {
         const exists = picked.some(p => fairDayKey(p) === fairDayKey(row));
         return <Button key={fairDayKey(row)} disabled={busy} quiet={!exists}
