@@ -52,8 +52,11 @@ test('migrations enforce ownership, moderation, chat visibility, blocking and pr
     const start = "select public.start_conversation($1) as id";
     const { rows: [{ id }] } = await pg.query(start, [listing]);
     assert.equal((await pg.query(start, [listing])).rows[0].id, id);
-    await pg.query("select public.send_message($1,'È disponibile?')", [id]);
-    await assert.rejects(pg.query("select public.send_message($1,'https://example.test')", [id]), /link esterni/);
+    await pg.query("select public.send_message($1,'È disponibile a 12,50 €?')", [id]);
+    for (const body of ['https://example.test', 'Pagamento su example.it/ritiro',
+      'Scrivi a venditore@example.it', 'Usa example。it', 'Vai su 192.0.2.1']) {
+      await assert.rejects(pg.query('select public.send_message($1,$2)', [id, body]), /link esterni/);
+    }
     const offered = (await pg.query('select public.propose_offer($1,900) as id',[id])).rows[0].id;
     await assert.rejects(pg.query("select public.decide_offer($1,$2,'accepted')", [id,offered]), /non disponibile/);
     await actAs(outsider);

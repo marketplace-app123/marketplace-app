@@ -29,6 +29,11 @@
 - I payload Make del marketplace includono le presenze pubblicate, l’indirizzo e le giornate di ritiro. Per i canali reali va collegato lo scenario autorizzato; il percorso Facebook e Instagram del sito ufficiale rimane operativo.
 - Il task settimanale aggiorna il calendario dal sito ufficiale ogni lunedì mattina. Il database di collaudo si sincronizza con `scripts/publish-fair-calendar.mjs` quando sono configurate le credenziali autorizzate e `MARKET_FAIR_SYNC_ENABLED=true`. La migrazione 015 contiene le date iniziali rilevate il 3 dicembre 2026.
 
+## Antifrode e preventivi di spedizione
+
+- La migrazione 016 estende il filtro lato server della chat a comuni domini senza protocollo, indirizzi email e IPv4. Gestisce anche alcune varianti Unicode del punto. Il controllo limita i rimandi a pagamenti esterni e conserva i normali importi decimali.
+- L'adattatore Sendcloud scarta le tariffe senza codice e quelle riservate ai punti di ritiro quando si richiede la consegna a domicilio. I test usano risposte simulate. Restano da verificare le tariffe del proprio account e da completare etichette, checkout con spedizione e resi.
+
 ## Risultati di collaudo
 
 - Test offline: PostgreSQL integrato per migrazioni/RLS, MFA, finestre commerciali, moderazione, chat, offerte, coda social e ordini; test Node per centesimi, idempotenza e firme.

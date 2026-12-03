@@ -22,7 +22,10 @@ function parcel({ weightGrams, lengthCm, widthCm, heightCm }) {
   };
 }
 
-function quote(item) {
+function quote(item, delivery) {
+  const requiresServicePoint = item.requirements?.is_service_point_required === true;
+  if (typeof item.code !== 'string' || !item.code.trim() ||
+      (delivery === 'home' && requiresServicePoint)) return null;
   const options = item.quotes ?? [];
   const total = options.length === 1 ? options[0].price?.total : null;
   if (item.quote_error || total?.currency !== 'EUR' || typeof total.value !== 'string' ||
@@ -32,7 +35,7 @@ function quote(item) {
     name: item.name,
     carrier: item.carrier?.code,
     cents: parsePrice(total.value),
-    requiresServicePoint: item.requirements?.is_service_point_required === true,
+    requiresServicePoint,
   };
 }
 
@@ -69,7 +72,7 @@ export function sendcloud({ apiKey, apiSecret, request = fetch }) {
         ...(delivery === 'pickup' && { to_service_point: { id: String(servicePointId) } }),
       };
       const { data } = await call('shipping-options', { method: 'POST', body });
-      return (data ?? []).map(quote).filter(Boolean).sort((a,b) => a.cents - b.cents);
+      return (data ?? []).map(item => quote(item, delivery)).filter(Boolean).sort((a,b) => a.cents - b.cents);
     },
 
     async servicePoints({ postal, carriers = [] }) {
