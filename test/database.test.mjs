@@ -70,6 +70,22 @@ test('migrations enforce ownership, moderation, chat visibility, blocking and pr
     await actAs(seller);
     await pg.query('insert into public.user_blocks(blocked_id) values ($1)', [buyer]);
     await pg.query("select public.edit_listing($1,'Vaso rivisto','Descrizione',1000,'Casa','Roma','sale')", [listing]);
+    const firstSaturday = new Date();
+    firstSaturday.setUTCDate(firstSaturday.getUTCDate() + 7 + (6 - firstSaturday.getUTCDay()));
+    const sampleFairs = Array.from({ length: 10 }, (_, index) => {
+      const date = new Date(firstSaturday);
+      date.setUTCDate(date.getUTCDate() + index * 7);
+      return { id: 'fair-' + index, name: 'Fiera di prova ' + index, days: [date.toISOString().slice(0, 10)] };
+    });
+    const selections = sampleFairs.map(fair => ({ fair_id: fair.id, day: fair.days[0] }));
+    await assert.rejects(pg.query('select public.refresh_tucano_calendar($1::jsonb)', [JSON.stringify(sampleFairs)]), /permission denied/);
+    await pg.exec('reset role; set role service_role');
+    await pg.query('select public.refresh_tucano_calendar($1::jsonb)', [JSON.stringify(sampleFairs)]);
+    await actAs(seller);
+    await pg.query('select public.set_listing_fair_days($1,$2::jsonb,true)', [listing, JSON.stringify(selections)]);
+    assert.equal((await pg.query('select * from public.listing_fair_days where listing_id=$1', [listing])).rows.length, 10);
+    await assert.rejects(pg.query('select public.set_listing_fair_days($1,$2::jsonb,true)',
+      [listing, JSON.stringify([{ ...selections[0], fair_id: 'invented' }])]), /calendario/);
     await pg.query("insert into storage.objects(bucket_id,name) values ('listing-photos',$1)", [listing + '/1']);
     await actAs(buyer);
     assert.deepEqual((await pg.query('select * from public.listings')).rows, []);
@@ -138,9 +154,13 @@ test('migrations enforce ownership, moderation, chat visibility, blocking and pr
     await assert.rejects(pg.query(reserve, [listing,requestId]), /disabilitati/);
     await pg.exec('reset role; update public.commercial_settings set sandbox_orders_enabled=true');
     await actAs(buyer);
-    const order = (await pg.query(reserve, [listing,requestId])).rows[0];
+    const pickupReserve = "select (public.reserve_sandbox_order($1,$2,'tucano_fiere',null,$3,$4)).*";
+    await assert.rejects(pg.query(pickupReserve, [listing,requestId,'invented',selections[0].day]), /ritiro in fiera/);
+    const pickupArgs = [listing,requestId,selections[0].fair_id,selections[0].day];
+    const order = (await pg.query(pickupReserve, pickupArgs)).rows[0];
+    assert.equal(order.pickup_fair_id, selections[0].fair_id);
     assert.equal(order.total_cents,1120);
-    assert.equal((await pg.query(reserve, [listing,requestId])).rows[0].id,order.id);
+    assert.equal((await pg.query(pickupReserve, pickupArgs)).rows[0].id, order.id);
     await assert.rejects(pg.query("select public.record_sandbox_payment($1,'evt_fake','paid','pi_fake',1120,'eur')",[order.id]), /permission denied/);
     await actAs(outsider);
     await pg.exec("select set_config('request.jwt.claim.aal','aal1',false)");

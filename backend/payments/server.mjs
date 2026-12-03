@@ -101,7 +101,9 @@ export function createSandboxServer({
       payload = JSON.parse((await raw(req)).toString('utf8'));
       if (!uuid.test(payload?.listingId ?? '') || !uuid.test(payload?.requestId ?? '') ||
           !['in_person','tucano_fiere'].includes(payload.fulfillment) ||
-          (payload.offerId != null && !uuid.test(payload.offerId))) throw new Error('request');
+          (payload.offerId != null && !uuid.test(payload.offerId)) ||
+          (payload.fulfillment === 'tucano_fiere' && (typeof payload.pickupFairId !== 'string' ||
+            !/^\d{4}-\d{2}-\d{2}$/.test(payload.pickupDay ?? '')))) throw new Error('request');
     } catch {
       return send(400, { error: 'Richiesta di prova non valida' });
     }
@@ -112,6 +114,7 @@ export function createSandboxServer({
       order = await unwrap(client.rpc('reserve_sandbox_order', {
         item_uuid: payload.listingId, request_uuid: payload.requestId,
         delivery: payload.fulfillment, agreed_offer: payload.offerId ?? null,
+        pickup_fair: payload.pickupFairId ?? null, collection_day: payload.pickupDay ?? null,
       }));
     } catch {
       return send(409, { error: 'Articolo non disponibile per l’acquisto di prova' });

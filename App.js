@@ -1,3 +1,5 @@
+import FairCalendar from './src/FairCalendar';
+import ListingFairs, { ListingFairDetails, listingFairDays } from './src/ListingFairs';
 import React, { useEffect, useRef, useState } from 'react';
 import { AppState, Image, Linking, Platform, Pressable, ScrollView, Share, StyleSheet, Text, TextInput, View } from 'react-native';
 import { SafeAreaProvider, SafeAreaView } from 'react-native-safe-area-context';
@@ -98,6 +100,9 @@ function Marketplace() {
   const [editing, setEditing] = useState(null);
   const [pickedPhotos, setPickedPhotos] = useState([]);
   const [socialConsent, setSocialConsent] = useState(false);
+  const [pickedFairDays, setPickedFairDays] = useState([]);
+  const [fairPickup, setFairPickup] = useState(false);
+  const [calendarOpen, setCalendarOpen] = useState(false);
   const [privacyConfirm, setPrivacyConfirm] = useState(false);
   const [conversations, setConversations] = useState([]);
   const [conversation, setConversation] = useState(null);
@@ -159,6 +164,8 @@ function Marketplace() {
     setForm(emptyListing);
     setPickedPhotos([]);
     setSocialConsent(false);
+    setPickedFairDays([]);
+    setFairPickup(false);
     setPrivacyConfirm(false);
     if (!user) return;
     let active = true;
@@ -224,6 +231,7 @@ function Marketplace() {
     setConversation(null);
     setNotice('');
     setTab(next);
+    setCalendarOpen(false);
     if (!profile) return;
     if (next === 'Profilo') run(loadOwn);
     if (next === 'Preferiti') run(loadFavorites);
@@ -334,6 +342,10 @@ function Marketplace() {
       setEditing({ id, uploaded });
       setPickedPhotos(previous => previous.slice(1));
     }
+    await result(db.rpc('set_listing_fair_days', {
+      listing_uuid: id, selections: pickedFairDays.map(({ fair_id, day }) => ({ fair_id, day })),
+      enable_pickup: fairPickup,
+    }));
     if (socialConsent) {
       await result(db.from('listing_social_consents').upsert({ listing_id: id }, { ignoreDuplicates: true }));
     } else {
@@ -343,17 +355,22 @@ function Marketplace() {
     setEditing(null);
     setPickedPhotos([]);
     setSocialConsent(false);
+    setPickedFairDays([]);
+    setFairPickup(false);
     setNotice('Annuncio salvato e inviato in moderazione.');
   }
 
   async function edit(item) {
     setForm({ title: item.title, description: item.description, city: item.city,
       price: (item.price_cents / 100).toFixed(2), category: item.category, kind: item.kind });
-    const [photos, consent] = await Promise.all([
+    const [photos, consent, fairs] = await Promise.all([
       result(db.storage.from('listing-photos').list(item.id, { limit: 6 })),
       result(db.from('listing_social_consents').select('listing_id').eq('listing_id', item.id).maybeSingle()),
+      listingFairDays(item.id),
     ]);
     setSocialConsent(Boolean(consent));
+    setPickedFairDays(fairs);
+    setFairPickup(fairs.some(fair => fair.pickup));
     const lastSlot = Math.max(0, ...photos.filter(photo => photo.id).map(photo => Number(photo.name) || 0));
     setEditing({ id: item.id, uploaded: lastSlot });
     setPickedPhotos([]);
@@ -372,15 +389,17 @@ function Marketplace() {
         <Image source={require('./assets/market-brand.png')} style={s.brandIcon} accessibilityIgnoresInvertColors />
         <Text accessibilityRole="header" style={s.brand}>EVENTI E FIERE <Text style={s.market}>MARKET</Text></Text>
       </View>
-      <Button quiet label="Fiere e prenotazioni" onPress={() => link(website + "/#eventi")} />
+      <Button quiet label={calendarOpen ? "Chiudi calendario" : "Fiere e prenotazioni"} onPress={() => setCalendarOpen(!calendarOpen)} />
     </View></View>
     <ScrollView keyboardShouldPersistTaps="handled" contentContainerStyle={s.body}>
       {notice ? <Text accessibilityLiveRegion="polite" style={s.notice}>{notice}</Text> : null}
       {!db && <Text style={s.notice}>Ambiente di sviluppo. Per attivare account e annunci, configura Supabase.</Text>}
-      {tab === 'Profilo' && adminOpen && canAdmin ? <AdminPanel Button={Button} Field={Field} styles={s}
+      {calendarOpen ? <FairCalendar Button={Button} styles={s} onOpen={() => link(website + '/#eventi')} /> :
+        tab === 'Profilo' && adminOpen && canAdmin ? <AdminPanel Button={Button} Field={Field} styles={s}
         run={run} busy={busy} photosFor={photosFor} onClose={() => setAdminOpen(false)} /> : detail ? <>
         <Button quiet label={storefront ? "Torna alla vetrina" : "Torna agli annunci"} onPress={() => setDetail(null)} />
         <Text style={s.hero}>{detail.title}</Text>
+        <ListingFairDetails key={detail.id} listing={detail.id} styles={s} />
         <Text style={s.price}>{euro.format(detail.price_cents / 100)}</Text>
         <Text style={s.meta}>{kinds[detail.kind]} · {detail.category} · {detail.city}</Text>
         <ScrollView horizontal>{detailPhotos.map(uri => <Image key={uri} source={{ uri }} style={s.detailImage} />)}</ScrollView>
@@ -473,11 +492,14 @@ function Marketplace() {
           </Pressable>)}</View>
           {(!editing || editing.uploaded < 6) && <Button quiet disabled={busy || pickedPhotos.length + (editing?.uploaded || 0) >= 6}
             label="Aggiungi foto" onPress={() => run(choosePhotos)} />}
+          <ListingFairs picked={pickedFairDays} onPick={setPickedFairDays} pickup={fairPickup}
+            onPickup={setFairPickup} styles={s} Button={Button} busy={busy} />
           <Button quiet disabled={busy} label={socialConsent ? 'Consenso social concesso · revoca' : 'Consenti la promozione sui social'}
             onPress={() => setSocialConsent(!socialConsent)} />
           <Button disabled={busy} label="Invia in moderazione"  onPress={() => run(saveListing)} />
           {editing && <Button quiet disabled={busy} label="Inizia un nuovo annuncio" onPress={() => {
             setEditing(null); setForm(emptyListing); setPickedPhotos([]); setSocialConsent(false);
+            setPickedFairDays([]); setFairPickup(false);
           }} />}
         </View>}
       </> : tab === 'Preferiti' ? <>

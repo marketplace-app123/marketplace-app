@@ -1,7 +1,9 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import { Linking, Text, View } from 'react-native';
 import { randomUUID } from 'expo-crypto';
 import { db, result } from './supabase';
+import { fairDayKey, listingFairDays } from './ListingFairs';
+import { fairDate, tucanoAddress } from './fairs.mjs';
 
 const endpoint = process.env.EXPO_PUBLIC_SANDBOX_CHECKOUT_URL;
 export const sandboxCheckoutAvailable = Boolean(endpoint);
@@ -12,6 +14,14 @@ export default function SandboxCheckout({ listing, offer, Button, Choices, style
   const [delivery, setDelivery] = useState('in_person');
   const [requestId, setRequestId] = useState(null);
   const [checkout, setCheckout] = useState(null);
+  const [pickupDays, setPickupDays] = useState([]);
+  const [pickupKey, setPickupKey] = useState('');
+  const chosen = pickupDays.find(row => fairDayKey(row) === pickupKey);
+  useEffect(() => {
+    let active = true;
+    listingFairDays(listing).then(rows => { if (active) setPickupDays(rows.filter(row => row.pickup)); }).catch(() => {});
+    return () => { active = false; };
+  }, [listing]);
 
   async function prepare() {
     const id = requestId || randomUUID();
@@ -22,7 +32,11 @@ export default function SandboxCheckout({ listing, offer, Button, Choices, style
     const response = await fetch(url.href, {
       method: 'POST',
       headers: { Authorization: 'Bearer ' + session.access_token, 'Content-Type': 'application/json' },
-      body: JSON.stringify({ listingId: listing, requestId: id, fulfillment: delivery, offerId: offer?.id }),
+      body: JSON.stringify({
+        listingId: listing, requestId: id, fulfillment: delivery, offerId: offer?.id,
+        pickupFairId: delivery === 'tucano_fiere' ? chosen?.fair_id : undefined,
+        pickupDay: delivery === 'tucano_fiere' ? chosen?.day : undefined,
+      }),
     });
     const data = await response.json();
     if (!response.ok) throw new Error(data.error || 'Checkout di prova non disponibile.');
@@ -36,8 +50,16 @@ export default function SandboxCheckout({ listing, offer, Button, Choices, style
   return <View style={s.card}>
     <Text style={s.heading}>Acquisto di prova</Text>
     <Text>Usa esclusivamente dati di test. Questa operazione non trasferisce denaro reale.</Text>
-    {!requestId && <Choices values={{ in_person: 'Ritiro a mano', tucano_fiere: 'Ritiro in fiera' }}
-      value={delivery} onChange={setDelivery} />}
+    {!requestId && <Choices values={pickupDays.length
+      ? { in_person: 'Ritiro a mano', tucano_fiere: 'Ritiro a Tucano Fiere' }
+      : { in_person: 'Ritiro a mano' }} value={delivery} onChange={setDelivery} />}
+    {delivery === 'tucano_fiere' && <>
+      <Text>{tucanoAddress}</Text>
+      {!requestId && <Choices values={Object.fromEntries(pickupDays.map(row => [
+        fairDayKey(row), row.tucano_fair_days.name + ' · ' + fairDate(row.day),
+      ]))} value={pickupKey} onChange={setPickupKey} />}
+      {requestId && chosen && <Text>{chosen.tucano_fair_days.name} · {fairDate(chosen.day)}</Text>}
+    </>}
     {checkout ? <>
       <Text>Articolo: {price(checkout.quote.itemCents)}</Text>
       <Text>Consegna: {price(checkout.quote.shippingCents)}</Text>
@@ -45,6 +67,6 @@ export default function SandboxCheckout({ listing, offer, Button, Choices, style
       <Text style={s.price}>Totale: {price(checkout.quote.totalCents)}</Text>
       <Button label="Apri Stripe in modalità di prova" disabled={busy}
         onPress={() => run(() => Linking.openURL(checkout.url))} />
-    </> : <Button label="Prepara riepilogo di prova" disabled={busy} onPress={() => run(prepare)} />}
+    </> : <Button label="Prepara riepilogo di prova" disabled={busy || (delivery === 'tucano_fiere' && !chosen)} onPress={() => run(prepare)} />}
   </View>;
 }

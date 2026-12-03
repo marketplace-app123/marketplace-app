@@ -1,6 +1,7 @@
 import React, { useEffect, useState } from 'react';
 import { Text, View } from 'react-native';
 import { db, result } from './supabase';
+import { fairDate, tucanoAddress } from './fairs.mjs';
 
 const labels = {
   reserved: 'In attesa di pagamento', paid: 'Pagato in sandbox', received: 'Ricezione confermata',
@@ -34,6 +35,7 @@ export default function SandboxOrders({ user, Button, Choices, Field, styles: s,
         <Text style={s.label}>{order.listing_title}</Text>
         <Text>{order.buyer_id === user ? 'Acquisto' : 'Vendita'} · {labels[order.state]}</Text>
         <Text>{euros.format(order.total_cents / 100)}</Text>
+        {order.pickup_day && <Text>{tucanoAddress} · {fairDate(order.pickup_day)}</Text>}
         {order.buyer_id === user && order.state === 'paid' && <Button disabled={busy}
           label="Conferma ricezione di prova" onPress={() => run(async () => {
             await result(db.rpc('confirm_sandbox_receipt',{ order_uuid:order.id }));

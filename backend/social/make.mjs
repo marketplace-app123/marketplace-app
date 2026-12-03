@@ -1,7 +1,7 @@
 const channels = new Set(['facebook','instagram','tiktok','youtube']);
 const identifier = /^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/i;
 
-export function makePayload({ job, listing, consent, publicOrigin, imageOrigin, images, now = Date.now() }) {
+export function makePayload({ job, listing, consent, publicOrigin, imageOrigin, images, fairs = [], now = Date.now() }) {
   if (!channels.has(job.channel) || !identifier.test(job.id) || !identifier.test(listing.id) ||
       job.listing_id !== listing.id || listing.status !== 'active' || consent !== true ||
       listing.expires_at && (!Number.isFinite(Date.parse(listing.expires_at)) || Date.parse(listing.expires_at) <= now)) {
@@ -19,10 +19,16 @@ export function makePayload({ job, listing, consent, publicOrigin, imageOrigin, 
   const url = new URL('/', publicOrigin);
   if (url.protocol !== 'https:' || url.username || url.password) throw new Error('Origine del mercato non valida.');
   url.searchParams.set('annuncio', listing.id);
+  const fairAddress = 'Strada Provinciale 1 n. 38, Codevilla (PV)';
+  const schedule = fairs.map(({ name,day,hours,pickup }) => {
+    const [year,month,date] = day.split('-');
+    return [name, date + '/' + month + '/' + year, hours, pickup ? 'ritiro disponibile' : null].filter(Boolean).join(' · ');
+  });
   return {
     idempotency_key: job.id, listing_id: listing.id, channel: job.channel, destination: url.href,
     title: listing.title, description: listing.description.slice(0,200),
     price_cents: listing.price_cents, currency: 'EUR', category: listing.category, images: album,
+    ...(fairs.length && { presence: { venue:'Tucano Fiere', address:fairAddress, days:fairs, caption:['Tucano Fiere · ' + fairAddress, ...schedule].join('\n') } }),
   };
 }
 

@@ -18,15 +18,20 @@ export async function dispatchSocialJob({ db, webhook, channel, publicOrigin, im
     const paths = files.filter(file => file.id).map(file => job.listing_id + '/' + file.name);
     const signed = paths.length ? await data(bucket.createSignedUrls(paths,900)) : [];
     const images = signed.filter(item => !item.error && item.signedUrl).map(item => item.signedUrl);
-    const [listing, consent] = await Promise.all([
+    const [listing, consent, fairs] = await Promise.all([
       data(db.from('listings').select('id,status,title,description,price_cents,category').eq('id',job.listing_id).maybeSingle()),
+      data(db.from('listing_fair_days').select('day,pickup,tucano_fair_days!inner(name,hours,current)')
+        .eq('listing_id',job.listing_id).eq('tucano_fair_days.current',true)
+        .gte('day',new Intl.DateTimeFormat('sv-SE',{ timeZone:'Europe/Rome' }).format(new Date())).order('day')),
       data(db.from('listing_social_consents').select('listing_id').eq('listing_id',job.listing_id).maybeSingle()),
     ]);
     if (listing?.status !== 'active' || !consent || !images.length) {
       await finish('cancelled');
       return { id:job.id,state:'cancelled' };
     }
-    await webhook.submit({ job,listing,consent:true,publicOrigin,imageOrigin,images });
+    await webhook.submit({ job,listing,consent:true,publicOrigin,imageOrigin,images, fairs:fairs.map(row => ({
+      name:row.tucano_fair_days.name,day:row.day,hours:row.tucano_fair_days.hours,pickup:row.pickup,
+    })) });
   } catch {
     await finish('failed');
     return { id:job.id,state:'failed' };

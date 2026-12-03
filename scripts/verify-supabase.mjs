@@ -64,7 +64,20 @@ await data(storage(seller.db).upload(path, bytes, { contentType: 'image/png' }))
 assert.deepEqual(await data(anonymous.from('listings').select('id').eq('id',listing.id)), []);
 assert.ok((await storage(anonymous).createSignedUrl(path,60)).error);
 
+const saturday = new Date();
+saturday.setUTCDate(saturday.getUTCDate() + 7 + (6 - saturday.getUTCDay()));
+const pickupDay = saturday.toISOString().slice(0, 10);
+await data(operator.rpc('refresh_tucano_calendar', { calendar: [
+  { id: 'fiere-ci', name: 'Fiera CI', days: [pickupDay], hours: '09:00–18:30' },
+] }));
+await data(seller.db.rpc('set_listing_fair_days', {
+  listing_uuid: listing.id, selections: [{ fair_id: 'fiere-ci', day: pickupDay }], enable_pickup: true,
+}));
+assert.deepEqual(await data(anonymous.from('listing_fair_days').select('day').eq('listing_id',listing.id)), []);
 await data(operator.from('listings').update({ status:'active' }).eq('id',listing.id));
+const visiblePickup = await data(anonymous.from('listing_fair_days')
+  .select('day,pickup,tucano_fair_days!inner(name)').eq('listing_id',listing.id).single());
+assert.deepEqual(visiblePickup,{ day:pickupDay,pickup:true,tucano_fair_days:{name:'Fiera CI'} });
 assert.equal((await data(anonymous.from('listings').select('id').eq('id',listing.id).single())).id, listing.id);
 assert.equal((await data(storage(anonymous).list(listing.id))).length,1);
 const { signedUrl } = await data(storage(anonymous).createSignedUrl(path,60));
@@ -122,7 +135,7 @@ try {
   const create = () => fetch(base+'/checkout',{
     method:'POST',
     headers:{ origin:checkoutOrigin,authorization:'Bearer '+session.access_token,'content-type':'application/json' },
-    body:JSON.stringify({ listingId:listing.id,offerId:offer,requestId,fulfillment:'in_person' }),
+    body:JSON.stringify({ listingId:listing.id,offerId:offer,requestId,fulfillment:'tucano_fiere',pickupFairId:'fiere-ci',pickupDay }),
   });
   const first = await create();
   assert.equal(first.status,200);
@@ -140,8 +153,9 @@ try {
   assert.equal((await send(signature)).status,200);
   assert.equal((await send(signature)).status,200);
   await data(buyer.db.rpc('confirm_sandbox_receipt',{ order_uuid:started.orderId }));
-  const order = await data(buyer.db.from('sandbox_orders').select('state').eq('id',started.orderId).single());
+  const order = await data(buyer.db.from('sandbox_orders').select('state,pickup_day').eq('id',started.orderId).single());
   assert.equal(order.state,'received');
+  assert.equal(order.pickup_day,pickupDay);
   const review = { order_uuid: started.orderId, stars: 5, review_comment: 'Consegna di prova' };
   await data(buyer.db.rpc('review_sandbox_order', review));
   await data(buyer.db.rpc('review_sandbox_order', review));

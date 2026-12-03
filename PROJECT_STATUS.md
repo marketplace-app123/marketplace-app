@@ -22,6 +22,13 @@
 | Lancio e documenti | Generatore QR e locandina A4, materiali social e inviti, copy per gli store, confronto preliminare fornitori e bozze da validare. |
 | Build | Profili EAS e dispositivi iPad abilitati. Prebuild ed export JS per Android e iOS verificati. La beta ha identificativi e schema URL separati. La produzione mantiene l'identificativo Android esistente e assegna un identificativo iOS provvisorio, da verificare su App Store Connect. |
 
+## Calendario e ritiro a Codevilla
+
+- Il calendario dell’app usa gli appuntamenti ufficiali di Eventi e Fiere e mostra luogo, date e orari. Il file pubblico viene riletto senza richiedere una nuova installazione.
+- L’espositore seleziona più fiere e giornate per lo stesso annuncio, anche oltre dieci, e può offrire il ritiro nelle date scelte a Tucano Fiere, Strada Provinciale 1 n. 38, Codevilla (PV). Il checkout verifica la disponibilità lato server e registra la data nell’ordine.
+- I payload Make del marketplace includono le presenze pubblicate, l’indirizzo e le giornate di ritiro. Per i canali reali va collegato lo scenario autorizzato; il percorso Facebook e Instagram del sito ufficiale rimane operativo.
+- Il task settimanale aggiorna il calendario dal sito ufficiale ogni lunedì mattina. Il database di collaudo si sincronizza con `scripts/publish-fair-calendar.mjs` quando sono configurate le credenziali autorizzate e `MARKET_FAIR_SYNC_ENABLED=true`. La migrazione 015 contiene le date iniziali rilevate il 3 dicembre 2026.
+
 ## Risultati di collaudo
 
 - Test offline: PostgreSQL integrato per migrazioni/RLS, MFA, finestre commerciali, moderazione, chat, offerte, coda social e ordini; test Node per centesimi, idempotenza e firme.
