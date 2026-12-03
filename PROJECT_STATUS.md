@@ -34,6 +34,11 @@
 - La migrazione 016 estende il filtro lato server della chat a comuni domini senza protocollo, indirizzi email e IPv4. Gestisce anche alcune varianti Unicode del punto. Il controllo limita i rimandi a pagamenti esterni e conserva i normali importi decimali.
 - L'adattatore Sendcloud scarta le tariffe senza codice e quelle riservate ai punti di ritiro quando si richiede la consegna a domicilio. I test usano risposte simulate. Il backend di collaudo espone preventivi e punti di ritiro agli utenti con email confermata, con attivazione esplicita e limite per istanza. La build di prova può usare nel checkout un preventivo per un pacco, a domicilio o presso un punto di ritiro. La migrazione 018 congela la tariffa nell’ordine a partire da un preventivo con scadenza associato all’acquirente e all’annuncio. Test SQL e HTTP con fornitori simulati. Restano da verificare interfaccia e tariffe con credenziali autorizzate e da completare indirizzi operativi, etichette e resi.
 
+## Verifica degli account Stripe e Sendcloud
+
+- Disponibile il comando `node scripts/check-market-providers.mjs` per aprire una sessione Stripe esclusivamente di test e consultare una tariffa Sendcloud senza creare etichette.
+- Nell’ambiente corrente mancano le variabili necessarie. L’integrazione GitHub ha restituito HTTP 403 per la lettura dei nomi dei segreti Actions. La prova sugli account non è stata eseguita.
+
 ## Risultati di collaudo
 
 - Test offline: PostgreSQL integrato per migrazioni/RLS, MFA, finestre commerciali, moderazione, chat, offerte, coda social e ordini; test Node per centesimi, idempotenza e firme.

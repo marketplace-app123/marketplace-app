@@ -70,3 +70,9 @@ Con `listingId`, il backend conserva fino alle prime dieci tariffe per 15 minuti
 Il flusso prova il calcolo e il pagamento sandbox. I CAP e le misure sono immessi a scopo di collaudo. Per una spedizione operativa servono dati del pacco dal venditore, indirizzo di consegna o punto di ritiro verificato, etichette, tracking e resi. Configurare anche la pulizia periodica dei preventivi scaduti senza ordine.
 
 Per mostrare la scelta Spedizione nel checkout della build di collaudo, impostare `EXPO_PUBLIC_SANDBOX_SHIPPING_ENABLED=true` insieme a `EXPO_PUBLIC_SANDBOX_CHECKOUT_URL`. La stima nell’app supporta un pacco alla volta. Il checkout continua a gestire separatamente il ritiro a mano e a Tucano Fiere.
+
+### Verifica degli account fornitore
+
+Impostare sul server di collaudo le variabili `MARKET_STRIPE_TEST_KEY`, `MARKET_SENDCLOUD_API_KEY` e `MARKET_SENDCLOUD_API_SECRET` tramite un gestore di segreti. Avviare `node scripts/check-market-providers.mjs`.
+
+Lo script accetta esclusivamente una chiave Stripe `sk_test_`, apre una sessione di test da 17,70 € senza completare il pagamento e richiede a Sendcloud le tariffe a domicilio per un pacco di prova da Codevilla a Roma. La verifica Sendcloud consulta le tariffe del proprio account, senza creare spedizioni. La console riporta solo l’esito e il numero di tariffe. Se manca una credenziale o una verifica non riesce, il comando termina con errore. I due fornitori vengono provati indipendentemente.
