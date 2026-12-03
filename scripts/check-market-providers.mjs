@@ -8,7 +8,21 @@ async function checkStripe() {
   const key = settings.MARKET_STRIPE_TEST_KEY;
   if (!key) return 'credenziale mancante';
   if (!/^sk_test_[a-z0-9]+$/i.test(key)) throw new Error('test configuration');
-  const stripe = stripeSandbox({ key, returnOrigin: 'https://example.com' });
+  const stripe = stripeSandbox({
+    key, returnOrigin: 'https://example.com',
+    request: async (url, options) => {
+      const response = await fetch(url, options);
+      if (response.status === 400) {
+        const { error } = await response.clone().json().catch(() => ({}));
+        const message = error?.message ?? '';
+        if (/transfer_group|Connect/i.test(message)) console.error('Stripe — verifica la configurazione Connect');
+        else if (/payment.method/i.test(message)) console.error('Stripe — verifica i metodi di pagamento della sandbox');
+        else if (/success_url|cancel_url/i.test(message)) console.error('Stripe — verifica gli URL di ritorno');
+        else if (/integration_identifier/i.test(message)) console.error('Stripe — verifica identificatore di integrazione');
+      }
+      return response;
+    },
+  });
   const session = await stripe.createCheckout({
     id: randomUUID(), itemCents: 1000, shippingCents: 650, protectionCents: 120,
   });
