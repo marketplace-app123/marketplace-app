@@ -95,6 +95,14 @@ test('migrations enforce ownership, moderation, chat visibility, blocking and pr
     await actAs(seller);
     assert.equal((await pg.query('select exhibitor_eligible from public.commercial_terms()')).rows[0].exhibitor_eligible,true);
     assert.equal((await pg.query('select public.is_verified_exhibitor($1) as verified',[seller])).rows[0].verified,true);
+    const promotionRequest = '00000000-0000-0000-0000-000000000033';
+    const promotion = "select (public.claim_free_promotion('featured',$1,$2)).*";
+    const grant = (await pg.query(promotion,[listing,promotionRequest])).rows[0];
+    assert.equal(grant.entitlement,'exhibitor');
+    assert.equal((await pg.query(promotion,[listing,promotionRequest])).rows[0].id,grant.id);
+    await assert.rejects(pg.query(promotion,[listing,'00000000-0000-0000-0000-000000000034']),/Quota/);
+    await actAs(buyer);
+    assert.deepEqual((await pg.query('select * from public.free_promotion_claims')).rows,[]);
     await actAs(outsider);
     const counts = (await pg.query('select public.market_admin_counts() as counts')).rows[0].counts;
     assert.equal(counts.active, 1);
