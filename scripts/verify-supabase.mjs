@@ -228,7 +228,8 @@ if (stripeKey && process.env.MARKET_PLAYWRIGHT_MODULE) {
   const { verifyStripePayment } = await import('./verify-stripe-payment.mjs');
   const paidListing = await data(operator.from('listings').insert({
     seller_id: seller.id, title: 'Ritiro a mano – prova Stripe', description: 'Articolo di collaudo',
-    category: 'Casa', city: 'Codevilla', status: 'active', price_cents: 1000,
+    category: 'Casa', city: 'Codevilla', status: 'active',
+    price_cents: process.env.MARKET_STRIPE_MANUAL === 'true' ? 100 : 1000,
   }).select('id').single());
   await verifyStripePayment({
     stripeKey, supabaseUrl:url.href, publishableKey:env.ANON_KEY || env.PUBLISHABLE_KEY,

@@ -43,51 +43,56 @@ export async function verifyStripePayment({ stripeKey, supabaseUrl, publishableK
     assert.equal(response.status, 200);
     const checkout = await response.json();
     assert.ok(checkout.id.startsWith('cs_test_') && new URL(checkout.url).origin === 'https://checkout.stripe.com');
-    assert.equal(checkout.quote.totalCents, 1120);
-
-    let stage = 'apertura della pagina';
-    browser = await chromium.launch();
-    const page = await browser.newPage({ locale: 'en-US' });
-    try {
-      const loaded = await page.goto(checkout.url, { waitUntil: 'domcontentloaded' });
-      assert.ok(loaded?.ok(), 'La pagina Checkout non è disponibile');
-      stage = 'compilazione carta di test';
-      const card = page.locator('#cardNumber, input[autocomplete="cc-number"]').first();
-      const cardChoice = page.getByRole('radio', { name: /^card$/i })
-        .or(page.getByRole('button', { name: /^card$/i }))
-        .or(page.getByTestId('card-accordion-item-button')).first();
-      await card.or(cardChoice).first().waitFor({ state: 'visible', timeout: 20000 });
-      if (!(await card.isVisible())) await cardChoice.click();
-      await card.fill('4242424242424242', { timeout: 12000 });
-      await page.locator('#cardExpiry').fill('12' + String(new Date().getFullYear() + 2).slice(-2));
-      await page.locator('#cardCvc').fill('123');
-      const email = page.locator('#email');
-      if (await email.isVisible()) await email.fill('test-buyer@example.com');
-      const name = page.locator('#billingName');
-      if (await name.isVisible()) await name.fill('Test Marketplace');
-      const postal = page.locator('#billingPostalCode');
-      if (await postal.isVisible()) await postal.fill('10001');
-      stage = 'invio del pagamento di prova';
-      await page.getByRole('button', { name: /^(pay|paga)( |$)/i }).click({ timeout: 12000 });
-    } catch {
-      const status = await page.evaluate(() => ({
-        fields: ['cardNumber','cardExpiry','cardCvc','email'].filter(id => document.getElementById(id)),
-        cardOption: Boolean(document.querySelector('[data-testid="card-accordion-item-button"]')),
-        blocked: /verify you are human|captcha|unusual traffic/i.test(document.body?.innerText ?? ''),
-        unavailable: /could not load|something went wrong|unable to load/i.test(document.body?.innerText ?? ''),
-      })).catch(() => null);
-      console.error('Stripe Checkout sandbox diagnostics: ' + JSON.stringify(status));
-      throw new Error('Stripe Checkout sandbox: errore durante ' + stage);
+    const manual = process.env.MARKET_STRIPE_MANUAL === 'true';
+    const expectedTotal = manual ? 175 : 1120;
+    assert.equal(checkout.quote.totalCents, expectedTotal);
+    if (manual) {
+      console.log('Stripe manual sandbox order: ' + checkout.orderId);
+    } else {
+      let stage = 'apertura della pagina';
+      browser = await chromium.launch();
+      const page = await browser.newPage({ locale: 'en-US' });
+      try {
+        const loaded = await page.goto(checkout.url, { waitUntil: 'domcontentloaded' });
+        assert.ok(loaded?.ok(), 'La pagina Checkout non è disponibile');
+        stage = 'compilazione carta di test';
+        const card = page.locator('#cardNumber, input[autocomplete="cc-number"]').first();
+        const cardChoice = page.getByRole('radio', { name: /^card$/i })
+          .or(page.getByRole('button', { name: /^card$/i }))
+          .or(page.getByTestId('card-accordion-item-button')).first();
+        await card.or(cardChoice).first().waitFor({ state: 'visible', timeout: 20000 });
+        if (!(await card.isVisible())) await cardChoice.click();
+        await card.fill('4242424242424242', { timeout: 12000 });
+        await page.locator('#cardExpiry').fill('12' + String(new Date().getFullYear() + 2).slice(-2));
+        await page.locator('#cardCvc').fill('123');
+        const email = page.locator('#email');
+        if (await email.isVisible()) await email.fill('test-buyer@example.com');
+        const name = page.locator('#billingName');
+        if (await name.isVisible()) await name.fill('Test Marketplace');
+        const postal = page.locator('#billingPostalCode');
+        if (await postal.isVisible()) await postal.fill('10001');
+        stage = 'invio del pagamento di prova';
+        await page.getByRole('button', { name: /^(pay|paga)( |$)/i }).click({ timeout: 12000 });
+      } catch {
+        const status = await page.evaluate(() => ({
+          fields: ['cardNumber','cardExpiry','cardCvc','email'].filter(id => document.getElementById(id)),
+          cardOption: Boolean(document.querySelector('[data-testid="card-accordion-item-button"]')),
+          blocked: /verify you are human|captcha|unusual traffic/i.test(document.body?.innerText ?? ''),
+          unavailable: /could not load|something went wrong|unable to load/i.test(document.body?.innerText ?? ''),
+        })).catch(() => null);
+        console.error('Stripe Checkout sandbox diagnostics: ' + JSON.stringify(status));
+        throw new Error('Stripe Checkout sandbox: errore durante ' + stage);
+      }
     }
 
-    for (let attempt = 0; attempt < 45; attempt++) {
+    for (let attempt = 0; attempt < (manual ? 600 : 45); attempt++) {
       const { data, error } = await buyer.from('sandbox_orders').select('state,total_cents,payment_intent_id')
         .eq('id', checkout.orderId).single();
       assert.ok(!error, 'Lettura dell’ordine di prova non riuscita');
       if (data.state === 'paid') {
-        assert.equal(data.total_cents, 1120);
+        assert.equal(data.total_cents, expectedTotal);
         assert.ok(data.payment_intent_id?.startsWith('pi_'));
-        console.log('Stripe sandbox: carta di test accettata, webhook Stripe ricevuto, ordine pagato per 1120 centesimi.');
+        console.log('Stripe sandbox: carta di test accettata, webhook Stripe ricevuto, ordine pagato per ' + expectedTotal + ' centesimi.');
         return;
       }
       await delay(1000);
