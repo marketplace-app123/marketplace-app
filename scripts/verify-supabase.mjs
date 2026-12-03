@@ -34,6 +34,21 @@ async function provision(label) {
   return { db, id: user.id };
 }
 
+const authAddress = 'conferma-' + randomUUID() + '@example.test';
+const initialPassword = randomUUID() + 'Aa1!';
+const updatedPassword = randomUUID() + 'Aa1!';
+const confirmation = await data(operator.auth.admin.generateLink({ type:'signup',email:authAddress,password:initialPassword }));
+const self = client();
+assert.ok((await self.auth.signInWithPassword({ email:authAddress,password:initialPassword })).error);
+await data(self.auth.verifyOtp({ type:'email',token_hash:confirmation.properties.hashed_token }));
+await data(self.auth.signOut());
+const recovery = await data(operator.auth.admin.generateLink({ type:'recovery',email:authAddress }));
+await data(self.auth.verifyOtp({ type:'recovery',token_hash:recovery.properties.hashed_token }));
+await data(self.auth.updateUser({ password:updatedPassword }));
+await data(self.auth.signOut());
+await data(self.auth.signInWithPassword({ email:authAddress,password:updatedPassword }));
+console.log('Supabase locale: conferma email e recupero password verificati con Auth.');
+
 const seller = await provision('Venditore');
 const buyer = await provision('Acquirente');
 const third = await provision('Terzo');
@@ -66,6 +81,21 @@ const offer = await data(buyer.db.rpc('propose_offer',{ conversation_uuid:conver
 await data(seller.db.rpc('decide_offer',{ conversation_uuid:conversation,offer_uuid:offer,decision:'accepted' }));
 assert.equal((await data(buyer.db.from('offers').select('status').eq('id',offer).single())).status,'accepted');
 assert.ok((await third.db.rpc('moderate_listing',{ listing_uuid:listing.id,accepted:false })).error);
+await data(operator.from('market_admins').insert({ user_id:third.id }));
+assert.equal(await data(third.db.rpc('is_market_admin')),false);
+const factor = await data(third.db.auth.mfa.enroll({ factorType:'totp',friendlyName:'Collaudo CI' }));
+const alphabet = 'ABCDEFGHIJKLMNOPQRSTUVWXYZ234567';
+const bits = [...factor.totp.secret.replace(/=+$/,'')].map(char =>
+  alphabet.indexOf(char).toString(2).padStart(5,'0')).join('');
+const keyBytes = Buffer.from(bits.match(/.{8}/g).map(byte => Number.parseInt(byte,2)));
+const counter = Buffer.alloc(8);
+counter.writeBigUInt64BE(BigInt(Math.floor(Date.now()/30000)));
+const digest = createHmac('sha1',keyBytes).update(counter).digest();
+const otp = ((digest.readUInt32BE(digest.at(-1)&15)&0x7fffffff)%1000000).toString().padStart(6,'0');
+await data(third.db.auth.mfa.challengeAndVerify({ factorId:factor.id,code:otp }));
+assert.equal(await data(third.db.rpc('is_market_admin')),true);
+console.log('Supabase locale: promozione reale a una sessione MFA AAL2 verificata.');
+
 console.log('Supabase locale: accesso, Storage privato, moderazione, preferiti, chat e offerte verificati.');
 
 await data(operator.from('commercial_settings').update({ sandbox_orders_enabled:true }).eq('singleton',true));

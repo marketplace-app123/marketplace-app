@@ -48,6 +48,8 @@ jobs:
           pushd "$project_dir"
           supabase init
           popd
+          sed -i '/^\[auth.email\]/,/^\[/{s/^enable_confirmations = false/enable_confirmations = true/;}' "$project_dir/supabase/config.toml"
+          sed -i '/^\[auth.mfa.totp\]/,/^\[/{s/^enroll_enabled = false/enroll_enabled = true/;s/^verify_enabled = false/verify_enabled = true/;}' "$project_dir/supabase/config.toml"
           mkdir -p "$project_dir/supabase/migrations"
           cp backend/schema.sql "$project_dir/supabase/migrations/20260101000001_marketplace.sql"
           for migration in backend/migrations/*.sql; do
