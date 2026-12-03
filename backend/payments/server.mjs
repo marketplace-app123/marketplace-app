@@ -279,5 +279,6 @@ if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) 
       : undefined,
   });
   const port = Number(process.env.MARKET_CHECKOUT_PORT || 3100);
-  server.listen(port, '127.0.0.1', () => console.log('Checkout di prova in ascolto sulla porta ' + port));
+  const host = process.env.MARKET_CHECKOUT_HOST || '127.0.0.1';
+  server.listen(port, host, () => console.log('Checkout di prova in ascolto sulla porta ' + port));
 }
