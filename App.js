@@ -2,7 +2,7 @@ import PrivacyRequests from './src/PrivacyRequests';
 import ReportHistory from './src/ReportHistory';
 import FairCalendar from './src/FairCalendar';
 import ListingFairs, { ListingFairDetails, listingFairDays } from './src/ListingFairs';
-import React, { useEffect, useRef, useState } from 'react';
+import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { AppState, Image, Linking, Platform, Pressable, ScrollView, Share, StyleSheet, Text, TextInput, View } from 'react-native';
 import { SafeAreaProvider, SafeAreaView } from 'react-native-safe-area-context';
 import * as ExpoLinking from 'expo-linking';
@@ -81,6 +81,8 @@ function Marketplace() {
   const [tab, setTab] = useState('Home');
   const [session, setSession] = useState(null);
   const [profile, setProfile] = useState(null);
+  const [returnedFromCheckout, setReturnedFromCheckout] = useState(false);
+  const finishCheckoutReturn = useCallback(() => setReturnedFromCheckout(false), []);
   const [canAdmin, setCanAdmin] = useState(false);
   const [adminOpen, setAdminOpen] = useState(false);
   const [founder, setFounder] = useState(null);
@@ -151,6 +153,7 @@ function Marketplace() {
       const current = new URL(window.location.href);
       const payment = current.searchParams.get('payment');
       if (payment === 'return' || payment === 'cancel') {
+        setReturnedFromCheckout(payment === 'return');
         setTab('Profilo');
         setNotice(payment === 'return'
           ? 'Se hai completato il pagamento, lo stato dell’ordine si aggiorna dopo la conferma di Stripe.'
@@ -587,7 +590,8 @@ function Marketplace() {
             <PrivacyRequests key={user} user={user} Button={Button} styles={s} run={run}
               busy={busy} setNotice={setNotice} />
             <ReportHistory key={user + ':reports'} user={user} Button={Button} styles={s} run={run} busy={busy} />
-            {sandboxCheckoutAvailable && <SandboxOrders user={user} Button={Button} Choices={Choices} Field={Field} styles={s} run={run} busy={busy} />}
+            {sandboxCheckoutAvailable && <SandboxOrders key={user} user={user} returnedFromCheckout={returnedFromCheckout}
+              onReturnChecked={finishCheckoutReturn} Button={Button} Choices={Choices} Field={Field} styles={s} run={run} busy={busy} />}
             <Text style={s.heading}>I tuoi annunci</Text>
             <Button quiet label="Aggiorna i tuoi annunci" disabled={busy} onPress={() => run(loadOwn)} />
             {own.map(item => <View style={s.card} key={item.id}>

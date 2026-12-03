@@ -40,7 +40,7 @@ function BuyerDispute({ order, Button, Field, run, busy, onUpdate }) {
   </View> : <Button quiet label="Contesta ordine di prova" disabled={busy} onPress={() => setOpen(true)} />;
 }
 
-export default function SandboxOrders({ user, Button, Choices, Field, styles: s, run, busy }) {
+export default function SandboxOrders({ user, returnedFromCheckout, onReturnChecked, Button, Choices, Field, styles: s, run, busy }) {
   const [orders, setOrders] = useState([]);
   const [reviewOrder, setReviewOrder] = useState(null);
   const [rating, setRating] = useState('');
@@ -51,11 +51,21 @@ export default function SandboxOrders({ user, Button, Choices, Field, styles: s,
   useEffect(() => {
     let current = true;
     let latest = 0;
+    let retry;
+    let retriesRemaining = returnedFromCheckout ? 5 : 0;
     function refresh() {
+      clearTimeout(retry);
       const request = ++latest;
       query().then(rows => {
         if (current && request === latest) setOrders(rows);
-      }).catch(() => {});
+      }).catch(() => {}).finally(() => {
+        if (!current || request !== latest || !returnedFromCheckout) return;
+        if (retriesRemaining === 0) onReturnChecked();
+        else {
+          retriesRemaining -= 1;
+          retry = setTimeout(refresh, 3000);
+        }
+      });
     }
     refresh();
     const subscription = AppState.addEventListener('change', state => {
@@ -63,9 +73,10 @@ export default function SandboxOrders({ user, Button, Choices, Field, styles: s,
     });
     return () => {
       current = false;
+      clearTimeout(retry);
       subscription.remove();
     };
-  }, [user]);
+  }, [user, returnedFromCheckout, onReturnChecked]);
 
   return <View style={s.card}>
     <Text style={s.heading}>Acquisti e vendite di prova</Text>
