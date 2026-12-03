@@ -58,7 +58,7 @@ jobs:
           printf 'MARKET_LOCAL_PROJECT_DIR=%s\n' "$project_dir" >> "$GITHUB_ENV"
       - name: Start isolated Supabase
         run: supabase --workdir "$MARKET_LOCAL_PROJECT_DIR" start -x studio,edge-runtime,logflare,vector,imgproxy,analytics,supavisor > "$RUNNER_TEMP/supabase-start.log" 2>&1
-      - run: node scripts/test-supabase.mjs
+      - run: node scripts/verify-supabase.mjs
       - name: Stop isolated Supabase
         if: always() && env.MARKET_LOCAL_PROJECT_DIR != ''
         run: supabase --workdir "$MARKET_LOCAL_PROJECT_DIR" stop
