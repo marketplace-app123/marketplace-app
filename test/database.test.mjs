@@ -436,6 +436,23 @@ test('migrations enforce ownership, moderation, chat visibility, blocking and pr
     assert.deepEqual((await pg.query(restrictionReason, [seller])).rows, []);
     await actAs(buyer);
     assert.deepEqual((await pg.query('select id from public.listings where id=$1',[target])).rows,[{ id:target }]);
+    const initialRequest = '00000000-0000-0000-0000-000000000091';
+    const retryRequest = '00000000-0000-0000-0000-000000000092';
+    const reserved = (await pg.query(reserve, [target, initialRequest])).rows[0];
+    await assert.rejects(pg.query(reserve, [target, retryRequest]), /unique constraint/);
+    await pg.exec('reset role; set role service_role');
+    const expire = "select public.record_sandbox_payment($1,'evt_expiredfixture','expired',null,null,'eur')";
+    await pg.query(expire, [reserved.id]);
+    await pg.query(expire, [reserved.id]);
+    await assert.rejects(pg.query(
+      "select public.record_sandbox_payment($1,'evt_paidafterexpiry','paid','pi_late',1120,'eur')", [reserved.id]),
+      /non coerente/);
+    await actAs(buyer);
+    assert.deepEqual((await pg.query('select state from public.sandbox_orders where id=$1', [reserved.id])).rows,
+      [{ state: 'expired' }]);
+    const replacement = (await pg.query(reserve, [target, retryRequest])).rows[0];
+    assert.notEqual(replacement.id, reserved.id);
+    assert.equal(replacement.state, 'reserved');
   } finally {
     await pg.close();
   }
