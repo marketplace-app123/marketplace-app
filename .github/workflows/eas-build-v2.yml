@@ -1,4 +1,4 @@
-na:e: Build APK V2
+name: Build APK V2
 on:
   workflow_dispatch:
 jobs:

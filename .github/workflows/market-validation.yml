@@ -28,3 +28,37 @@ jobs:
         with:
           name: marketplace-web
           path: dist/
+  supabase:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+          cache: npm
+      - uses: supabase/setup-cli@v1
+        with:
+          version: 2.86.0
+      - run: npm ci
+      - name: Prepare isolated migrations
+        shell: bash
+        run: |
+          project_dir="$RUNNER_TEMP/eventiefiere-supabase"
+          mkdir -p "$project_dir"
+          pushd "$project_dir"
+          supabase init
+          popd
+          mkdir -p "$project_dir/supabase/migrations"
+          cp backend/schema.sql "$project_dir/supabase/migrations/20260101000001_marketplace.sql"
+          for migration in backend/migrations/*.sql; do
+            filename="${migration##*/}"
+            index="${filename%%_*}"
+            cp "$migration" "$project_dir/supabase/migrations/20260101000${index}_marketplace.sql"
+          done
+          printf 'MARKET_LOCAL_PROJECT_DIR=%s\n' "$project_dir" >> "$GITHUB_ENV"
+      - name: Start isolated Supabase
+        run: supabase --workdir "$MARKET_LOCAL_PROJECT_DIR" start -x studio,edge-runtime,logflare,vector,imgproxy,analytics,supavisor > "$RUNNER_TEMP/supabase-start.log" 2>&1
+      - run: node scripts/test-supabase.mjs
+      - name: Stop isolated Supabase
+        if: always() && env.MARKET_LOCAL_PROJECT_DIR != ''
+        run: supabase --workdir "$MARKET_LOCAL_PROJECT_DIR" stop
