@@ -398,6 +398,20 @@ test('migrations enforce ownership, moderation, chat visibility, blocking and pr
       [{ review_state:'action_taken' }]);
     await actAs(seller);
     assert.deepEqual((await pg.query('select status from public.listings where id=$1',[unsafeListing])).rows,[{ status:'rejected' }]);
+    const newReport = "insert into public.reports(listing_id,reason) values ($1,'Motivo da verificare')";
+    await assert.rejects(pg.query(newReport,[unsafeListing]), /diversi dal tuo profilo/);
+    await assert.rejects(pg.query("insert into public.reports(reported_user_id,reason) values ($1,'Motivo da verificare')",
+      [seller]), /diversi dal tuo profilo/);
+    await pg.exec('reset role');
+    const { rows: reportFixtures } = await pg.query(`insert into public.listings(seller_id,title,description,price_cents,category,city,status)
+      select $1,'Prova segnalazioni '||n,'Descrizione',1000,'Casa','Roma','active'
+      from generate_series(1,9) n returning id`,[seller]);
+    await actAs(buyer);
+    for (const fixture of reportFixtures.slice(0,8)) await pg.query(newReport,[fixture.id]);
+    await assert.rejects(pg.query(newReport,[reportFixtures[8].id]), /limite di segnalazioni/);
+    await pg.exec("reset role; update public.reports set created_at=now()-interval '25 hours'");
+    await actAs(buyer);
+    await pg.query(newReport,[reportFixtures[8].id]);
   } finally {
     await pg.close();
   }
