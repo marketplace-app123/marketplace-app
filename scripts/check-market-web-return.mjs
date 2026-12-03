@@ -1,7 +1,10 @@
 import assert from 'node:assert/strict';
 
 const { chromium } = await import(process.env.MARKET_PLAYWRIGHT_MODULE);
-const browser = await chromium.launch({ executablePath: process.env.MARKET_CHROMIUM });
+const browser = await chromium.launch({
+  executablePath: process.env.MARKET_CHROMIUM,
+  ignoreDefaultArgs: ['--disable-popup-blocking'],
+});
 const directory = process.argv[2] ?? './dist';
 const origin = 'http://127.0.0.1:39122';
 
@@ -18,6 +21,9 @@ try {
   };
   await page.route('**/*', async route => {
     const url = new URL(route.request().url());
+    if (url.href === 'https://checkout.stripe.com/c/pay/cs_test_fixture') {
+      return route.fulfill({ body: 'Checkout di prova' });
+    }
     if (url.origin !== origin) return route.abort();
     if (url.pathname === '/rest/v1/profiles') return route.fulfill({ json: [{ id: buyerId, display_name: 'Acquirente di prova' }] });
     if (url.pathname === '/auth/v1/user') return route.fulfill({ json: user });
@@ -66,16 +72,12 @@ try {
   }, user);
   await page.goto(origin + '/?payment=return');
   await page.getByText('In attesa di pagamento', { exact: false }).waitFor({ timeout: 5000 });
-  // Keep the Stripe destination in the test browser without contacting Stripe.
-  const context = page.context();
-  await context.route('https://checkout.stripe.com/**', route => route.fulfill({ body: 'Checkout di prova' }));
   const checkoutRequest = page.waitForRequest(origin + '/checkout', { timeout: 5000 });
-  const popup = page.waitForEvent('popup', { timeout: 5000 });
   await page.getByRole('button', { name: 'Riprendi pagamento di prova' }).click();
   assert.deepEqual((await checkoutRequest).postDataJSON(), originalCheckout);
-  const resumedPage = await popup;
-  await resumedPage.waitForURL('https://checkout.stripe.com/c/pay/cs_test_fixture');
-  await resumedPage.close();
+  await page.waitForURL('https://checkout.stripe.com/c/pay/cs_test_fixture', { timeout: 5000 });
+  await page.goto(origin + '/?payment=return');
+  await page.getByText('In attesa di pagamento', { exact: false }).waitFor({ timeout: 5000 });
   orderState = 'paid';
   await page.getByText('Pagato in sandbox', { exact: false }).waitFor({ timeout: 10000 });
   if (errors.length) throw new Error(errors.join('\n'));

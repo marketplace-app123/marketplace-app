@@ -1,6 +1,6 @@
 import React, { useEffect, useState } from 'react';
-import { AppState, Linking, Text, View } from 'react-native';
-import { requestSandboxCheckout } from './SandboxCheckout';
+import { AppState, Text, View } from 'react-native';
+import { openSandboxCheckout, requestSandboxCheckout } from './SandboxCheckout';
 import { db, result } from './supabase';
 import { fairDate, tucanoAddress } from './fairs.mjs';
 
@@ -110,7 +110,7 @@ export default function SandboxOrders({ user, returnedFromCheckout, onReturnChec
               offerId: order.accepted_offer_id ?? undefined, shippingQuoteId: order.shipping_quote_id ?? undefined,
               pickupFairId: order.pickup_fair_id ?? undefined, pickupDay: order.pickup_day ?? undefined,
             });
-            await Linking.openURL(checkout.url);
+            await openSandboxCheckout(checkout.url);
           })} />}
         {order.buyer_id === user && order.state === 'paid' && <Button disabled={busy}
           label="Conferma ricezione di prova" onPress={() => run(async () => {

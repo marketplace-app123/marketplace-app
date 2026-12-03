@@ -1,5 +1,5 @@
 import React, { useEffect, useState } from 'react';
-import { Linking, Text, View } from 'react-native';
+import { Linking, Platform, Text, View } from 'react-native';
 import { randomUUID } from 'expo-crypto';
 import SandboxShipping, { sandboxShippingAvailable } from './SandboxShipping';
 import { db, result } from './supabase';
@@ -29,6 +29,14 @@ export async function requestSandboxCheckout(payload) {
     throw new Error('Collegamento al checkout di prova non valido.');
   }
   return data;
+}
+
+export function openSandboxCheckout(url) {
+  if (Platform.OS === 'web') {
+    window.location.assign(url);
+    return;
+  }
+  return Linking.openURL(url);
 }
 
 export default function SandboxCheckout({ listing, offer, Button, Choices, Field, styles: s, run, busy }) {
@@ -91,7 +99,7 @@ export default function SandboxCheckout({ listing, offer, Button, Choices, Field
       <Text>Protezione acquisti: {price(checkout.quote.protectionCents)}</Text>
       <Text style={s.price}>Totale: {price(checkout.quote.totalCents)}</Text>
       <Button label="Apri Stripe in modalità di prova" disabled={busy}
-        onPress={() => run(() => Linking.openURL(checkout.url))} />
+        onPress={() => run(() => openSandboxCheckout(checkout.url))} />
     </> : <Button label="Prepara riepilogo di prova" disabled={busy || (delivery === 'tucano_fiere' && !chosen) || (delivery === 'shipping' && !shippingQuote)} onPress={() => run(prepare)} />}
   </View>;
 }
