@@ -1,0 +1,90 @@
+import assert from 'node:assert/strict';
+import { spawn } from 'node:child_process';
+import { randomUUID } from 'node:crypto';
+import { once } from 'node:events';
+import { setTimeout as delay } from 'node:timers/promises';
+import { createSandboxServer } from '../backend/payments/server.mjs';
+
+export async function verifyStripePayment({ stripeKey, supabaseUrl, publishableKey, serviceKey, buyer, listingId }) {
+  assert.ok(/^sk_test_[a-z0-9]+$/i.test(stripeKey), 'È richiesta una chiave Stripe di test');
+  const { chromium } = await import(process.env.MARKET_PLAYWRIGHT_MODULE);
+  const target = 'http://127.0.0.1:3101';
+  const listener = spawn('stripe', ['listen', '--events', 'checkout.session.completed',
+    '--forward-to', target + '/webhook'], {
+    env: { ...process.env, STRIPE_API_KEY: stripeKey },
+    stdio: ['ignore', 'pipe', 'pipe'],
+  });
+  let server;
+  let browser;
+  try {
+    let output = '';
+    let signingSecret;
+    function inspect(chunk) {
+      output = (output + chunk).slice(-2000);
+      signingSecret ||= output.match(/whsec_[a-zA-Z0-9]+/)?.[0];
+    }
+    listener.stdout.on('data', inspect);
+    listener.stderr.on('data', inspect);
+    let listenerError;
+    listener.once('error', error => { listenerError = error; });
+    for (let attempt = 0; attempt < 30 && !signingSecret && !listenerError && listener.exitCode === null; attempt++) {
+      await delay(1000);
+    }
+    assert.ok(signingSecret, 'Il listener Stripe per i webhook sandbox non è disponibile');
+    server = createSandboxServer({ supabaseUrl, publishableKey, serviceKey, stripeKey,
+      webhookSecret: signingSecret, returnOrigin: 'https://example.com' });
+    server.listen(3101, '127.0.0.1');
+    await once(server, 'listening');
+    const { data: { session } } = await buyer.auth.getSession();
+    const response = await fetch(target + '/checkout', { method: 'POST',
+      headers: { authorization: 'Bearer ' + session.access_token, 'content-type': 'application/json' },
+      body: JSON.stringify({ listingId, requestId: randomUUID(), fulfillment: 'in_person' }),
+    });
+    assert.equal(response.status, 200);
+    const checkout = await response.json();
+    assert.ok(checkout.id.startsWith('cs_test_') && new URL(checkout.url).origin === 'https://checkout.stripe.com');
+    assert.equal(checkout.quote.totalCents, 1120);
+
+    let stage = 'apertura della pagina';
+    browser = await chromium.launch();
+    try {
+      const page = await browser.newPage({ locale: 'en-US' });
+      await page.goto(checkout.url, { waitUntil: 'domcontentloaded' });
+      stage = 'compilazione carta di test';
+      const card = page.locator('#cardNumber');
+      const cardChoice = page.getByRole('radio', { name: /^card$/i });
+      if (!(await card.isVisible()) && await cardChoice.isVisible()) await cardChoice.click();
+      await card.fill('4242424242424242', { timeout: 20000 });
+      await page.locator('#cardExpiry').fill('12' + String(new Date().getFullYear() + 2).slice(-2));
+      await page.locator('#cardCvc').fill('123');
+      const email = page.locator('#email');
+      if (await email.isVisible()) await email.fill('test-buyer@example.com');
+      const name = page.locator('#billingName');
+      if (await name.isVisible()) await name.fill('Test Marketplace');
+      const postal = page.locator('#billingPostalCode');
+      if (await postal.isVisible()) await postal.fill('10001');
+      stage = 'invio del pagamento di prova';
+      await page.getByRole('button', { name: /^(pay|paga)( |$)/i }).click({ timeout: 12000 });
+    } catch {
+      throw new Error('Stripe Checkout sandbox: errore durante ' + stage);
+    }
+
+    for (let attempt = 0; attempt < 45; attempt++) {
+      const { data, error } = await buyer.from('sandbox_orders').select('state,total_cents,payment_intent_id')
+        .eq('id', checkout.orderId).single();
+      assert.ok(!error, 'Lettura dell’ordine di prova non riuscita');
+      if (data.state === 'paid') {
+        assert.equal(data.total_cents, 1120);
+        assert.ok(data.payment_intent_id?.startsWith('pi_'));
+        console.log('Stripe sandbox: carta di test accettata, webhook Stripe ricevuto, ordine pagato per 1120 centesimi.');
+        return;
+      }
+      await delay(1000);
+    }
+    throw new Error('L’ordine di prova non risulta pagato dopo il webhook Stripe');
+  } finally {
+    listener.kill();
+    await browser?.close();
+    if (server?.listening) await new Promise(resolve => server.close(resolve));
+  }
+}

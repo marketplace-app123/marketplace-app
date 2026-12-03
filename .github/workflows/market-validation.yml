@@ -60,6 +60,18 @@ jobs:
           printf 'MARKET_LOCAL_PROJECT_DIR=%s\n' "$project_dir" >> "$GITHUB_ENV"
       - name: Start isolated Supabase
         run: supabase --workdir "$MARKET_LOCAL_PROJECT_DIR" start -x studio,edge-runtime,logflare,vector,imgproxy,analytics,supavisor > "$RUNNER_TEMP/supabase-start.log" 2>&1
+      - name: Prepare Stripe sandbox browser and webhook listener
+        if: github.event_name == 'push' && github.ref == 'refs/heads/eventiefiere-market-v3'
+        run: |
+          npm install --prefix "$RUNNER_TEMP/market-browser" playwright@1.58.2
+          "$RUNNER_TEMP/market-browser/node_modules/.bin/playwright" install --with-deps chromium
+          mkdir -p "$RUNNER_TEMP/market-stripe"
+          curl --fail --silent --show-error --location --retry 2 \
+            https://github.com/stripe/stripe-cli/releases/download/v1.55.17/stripe_1.55.17_linux_x86_64.tar.gz \
+            -o "$RUNNER_TEMP/market-stripe/stripe.tar.gz"
+          tar -xzf "$RUNNER_TEMP/market-stripe/stripe.tar.gz" -C "$RUNNER_TEMP/market-stripe" stripe
+          printf '%s\n' "$RUNNER_TEMP/market-stripe" >> "$GITHUB_PATH"
+          printf 'MARKET_PLAYWRIGHT_MODULE=%s\n' "$RUNNER_TEMP/market-browser/node_modules/playwright/index.mjs" >> "$GITHUB_ENV"
       - run: node scripts/verify-supabase.mjs
         env:
           MARKET_STRIPE_TEST_KEY: ${{ github.event_name == 'push' && github.ref == 'refs/heads/eventiefiere-market-v3' && secrets.MARKET_STRIPE_TEST_KEY || '' }}

@@ -223,3 +223,15 @@ try {
   await new Promise((resolve,reject) => checkout.close(error => error ? reject(error) : resolve()));
 }
 console.log('Checkout: ordine, importi, conferma e replay verificati con un provider simulato.');
+
+if (stripeKey && process.env.MARKET_PLAYWRIGHT_MODULE) {
+  const { verifyStripePayment } = await import('./verify-stripe-payment.mjs');
+  const paidListing = await data(operator.from('listings').insert({
+    seller_id: seller.id, title: 'Ritiro a mano – prova Stripe', description: 'Articolo di collaudo',
+    category: 'Casa', city: 'Codevilla', status: 'active', price_cents: 1000,
+  }).select('id').single());
+  await verifyStripePayment({
+    stripeKey, supabaseUrl:url.href, publishableKey:env.ANON_KEY || env.PUBLISHABLE_KEY,
+    serviceKey:env.SERVICE_ROLE_KEY || env.SECRET_KEY, buyer:buyer.db, listingId:paidListing.id,
+  });
+}
