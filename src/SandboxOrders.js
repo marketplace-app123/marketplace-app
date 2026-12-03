@@ -9,6 +9,22 @@ const labels = {
 };
 const euros = new Intl.NumberFormat('it-IT', { style: 'currency', currency: 'EUR' });
 
+function ShipmentTracking({ order, user, Button, Field, run, busy, onUpdate }) {
+  const [code, setCode] = useState(order.shipment_tracking_code ?? '');
+  return <View>
+    {order.shipment_tracking_code && <Text selectable>Tracciamento di prova · {order.shipment_tracking_code}</Text>}
+    {order.seller_id === user && order.state === 'paid' && <>
+      <Field label="Codice di tracciamento di prova" value={code} onChangeText={setCode}
+        autoCapitalize="characters" maxLength={80} editable={!busy} />
+      <Button quiet label="Salva codice di tracciamento" disabled={busy || !code.trim() ||
+        code.trim() === order.shipment_tracking_code} onPress={() => run(async () => {
+        await result(db.rpc('set_sandbox_shipment_tracking', { order_uuid: order.id, tracking_code: code }));
+        await onUpdate();
+      })} />
+    </>}
+  </View>;
+}
+
 export default function SandboxOrders({ user, Button, Choices, Field, styles: s, run, busy }) {
   const [orders, setOrders] = useState([]);
   const [reviewOrder, setReviewOrder] = useState(null);
@@ -48,6 +64,8 @@ export default function SandboxOrders({ user, Button, Choices, Field, styles: s,
         <Text style={s.label}>{order.listing_title}</Text>
         <Text>{order.buyer_id === user ? 'Acquisto' : 'Vendita'} · {labels[order.state]}</Text>
         <Text>{euros.format(order.total_cents / 100)}</Text>
+        {order.fulfillment === 'shipping' && <ShipmentTracking order={order} user={user}
+          Button={Button} Field={Field} run={run} busy={busy} onUpdate={async () => setOrders(await query())} />}
         {order.pickup_day && <Text>{tucanoAddress} · {fairDate(order.pickup_day)}</Text>}
         {order.buyer_id === user && order.state === 'paid' && <Button disabled={busy}
           label="Conferma ricezione di prova" onPress={() => run(async () => {

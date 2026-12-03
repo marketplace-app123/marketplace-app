@@ -43,6 +43,8 @@
 
 - Il backend espone disponibilità del processo e stato di preparazione del database senza mostrare configurazione o errori dei fornitori. Il server HTTPS di collaudo pubblicato e il database remoto isolato restano da collegare.
 
+- Per gli ordini sandbox pagati con spedizione, il venditore può registrare un codice di tracciamento di prova. L’acquirente lo vede nel proprio ordine. La migrazione 020 verifica il ruolo del venditore, lo stato dell’ordine e il formato del codice. Il tracking automatico del corriere resta da integrare.
+
 ## Risultati di collaudo
 
 - Test offline: PostgreSQL integrato per migrazioni/RLS, MFA, finestre commerciali, moderazione, chat, offerte, coda social e ordini; test Node per centesimi, idempotenza e firme.

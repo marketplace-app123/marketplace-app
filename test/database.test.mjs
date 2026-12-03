@@ -210,12 +210,25 @@ test('migrations enforce ownership, moderation, chat visibility, blocking and pr
       from public.sandbox_shipping_quotes cross join (values
         (now()-interval '1 minute'),(now()+interval '1 minute')) dates(expiry) where id=$1`, [shipQuote]);
     await pg.exec('set role service_role');
+    await pg.query("select public.record_sandbox_payment($1,'evt_tracking','paid','pi_tracking',1770,'eur')",[shipped.id]);
     assert.equal((await pg.query(pruneQuotes)).rows[0].removed,1);
     assert.equal((await pg.query(pruneQuotes)).rows[0].removed,0);
     await pg.exec('reset role');
     assert.equal((await pg.query('select count(*)::integer as count from public.sandbox_shipping_quotes')).rows[0].count,2);
     await actAs(buyer);
 
+    const setTracking = 'select public.set_sandbox_shipment_tracking($1,$2)';
+    await assert.rejects(pg.query(setTracking,[shipped.id,'TEST-123']), /non disponibile/);
+    await actAs(seller);
+    await assert.rejects(pg.query(setTracking,[shipped.id,'https://example.test']), /non valido/);
+    await pg.query(setTracking,[shipped.id,' TEST-123 ']);
+    await actAs(outsider);
+    await pg.exec("select set_config('request.jwt.claim.aal','aal1',false)");
+    assert.deepEqual((await pg.query('select shipment_tracking_code from public.sandbox_orders where id=$1',[shipped.id])).rows,[]);
+    await actAs(buyer);
+    assert.deepEqual((await pg.query('select shipment_tracking_code from public.sandbox_orders where id=$1',[shipped.id])).rows,
+      [{ shipment_tracking_code:'TEST-123' }]);
+    await pg.exec("select set_config('request.jwt.claim.aal','aal2',false)");
     const pickupReserve = "select (public.reserve_sandbox_order($1,$2,'tucano_fiere',null,$3,$4)).*";
     await assert.rejects(pg.query(pickupReserve, [listing,requestId,'invented',selections[0].day]), /ritiro in fiera/);
     const pickupArgs = [listing,requestId,selections[0].fair_id,selections[0].day];
