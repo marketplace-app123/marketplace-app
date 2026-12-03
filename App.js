@@ -18,6 +18,19 @@ import { categories, listingInput, parsePrice } from './src/market-rules.mjs';
 
 const website = 'https://www.eventiefiere.com';
 const oldMarket = 'https://marketplace.eventiefiere.com';
+const photoSizeLimit = 5 * 1024 * 1024;
+const photoTypes = ['image/jpeg', 'image/png', 'image/webp'];
+
+function photoContentType(bytes) {
+  const header = new Uint8Array(bytes, 0, Math.min(bytes.byteLength, 12));
+  if (header[0] === 0xff && header[1] === 0xd8 && header[2] === 0xff) return 'image/jpeg';
+  if ([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a].every((value, index) => header[index] === value)) {
+    return 'image/png';
+  }
+  if (String.fromCharCode(...header.slice(0, 4)) === 'RIFF' &&
+      String.fromCharCode(...header.slice(8, 12)) === 'WEBP') return 'image/webp';
+  return null;
+}
 const publicMarketOrigin = process.env.EXPO_PUBLIC_MARKET_ORIGIN;
 const listingIdPattern = /^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/i;
 const red = '#b91d32';
@@ -350,9 +363,8 @@ function Marketplace() {
       mediaTypes: ['images'], allowsMultipleSelection: true, selectionLimit: remaining, quality: 0.8,
     });
     if (picked.canceled) return;
-    const allowed = ['image/jpeg', 'image/png', 'image/webp'];
     const assets = picked.assets.slice(0, remaining);
-    if (assets.some(asset => !allowed.includes(asset.mimeType) || asset.fileSize > 5242880)) {
+    if (assets.some(asset => (asset.mimeType && !photoTypes.includes(asset.mimeType)) || asset.fileSize > photoSizeLimit)) {
       throw new Error('Scegli immagini JPEG, PNG o WebP fino a 5 MB ciascuna.');
     }
     setPickedPhotos(previous => [...previous, ...assets]);
@@ -373,9 +385,15 @@ function Marketplace() {
       setEditing({ id, uploaded: 0 });
     }
     for (const asset of pickedPhotos) {
-      const bytes = await (await fetch(asset.uri)).arrayBuffer();
+      const response = await fetch(asset.uri);
+      if (!response.ok) throw new Error('Impossibile leggere la foto selezionata.');
+      const bytes = await response.arrayBuffer();
+      const contentType = photoContentType(bytes);
+      if (!contentType || bytes.byteLength > photoSizeLimit) {
+        throw new Error('Scegli immagini JPEG, PNG o WebP fino a 5 MB ciascuna.');
+      }
       await result(db.storage.from('listing-photos').upload(id + '/' + (uploaded + 1),
-        bytes, { contentType: asset.mimeType }));
+        bytes, { contentType }));
       uploaded += 1;
       setEditing({ id, uploaded });
       setPickedPhotos(previous => previous.slice(1));
