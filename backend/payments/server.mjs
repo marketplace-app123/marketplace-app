@@ -25,7 +25,7 @@ async function unwrap(query) {
 }
 
 export function createSandboxServer({
-  supabaseUrl, publishableKey, serviceKey, stripeKey, webhookSecret, returnOrigin, stripeRequest = fetch, shippingProvider, refundsEnabled = false,
+  supabaseUrl, publishableKey, serviceKey, stripeKey, webhookSecret, returnOrigin, stripeRequest = fetch, shippingProvider, refundsEnabled = false, logWebhook,
 }) {
   if (!supabaseUrl || !publishableKey || !serviceKey || !webhookSecret?.startsWith('whsec_')) {
     throw new Error('Configurazione sandbox incompleta');
@@ -41,7 +41,7 @@ export function createSandboxServer({
     if (!object) throw new Error('Oggetto evento mancante');
     const completed = ['checkout.session.completed','checkout.session.async_payment_succeeded'].includes(event.type);
     const expiration = ['checkout.session.expired','checkout.session.async_payment_failed'].includes(event.type);
-    if (completed && object.payment_status !== 'paid') return;
+    if (completed && object.payment_status !== 'paid') return false;
     if (completed || expiration) {
       if (object.mode !== 'payment' || !uuid.test(object.metadata?.order_id ?? '') ||
           object.client_reference_id !== object.metadata.order_id || object.livemode !== false) {
@@ -54,9 +54,10 @@ export function createSandboxServer({
         intent_id: typeof object.payment_intent === 'string' ? object.payment_intent : null,
         paid_cents: object.amount_total, payment_currency: object.currency,
       }));
+      return true;
     } else if (event.type === 'charge.refunded' || event.type === 'charge.dispute.created') {
       const refund = event.type === 'charge.refunded';
-      if (refund && object.refunded !== true) return;
+      if (refund && object.refunded !== true) return false;
       if (typeof object.payment_intent !== 'string') throw new Error('Riferimento pagamento mancante');
       const order = await unwrap(service.from('sandbox_orders').select('id')
         .eq('payment_intent_id', object.payment_intent).maybeSingle());
@@ -66,7 +67,9 @@ export function createSandboxServer({
         intent_id: object.payment_intent, paid_cents: refund ? object.amount_refunded : null,
         payment_currency: refund ? object.currency : null,
       }));
+      return true;
     }
+    return false;
   }
 
   return createServer(async (req, res) => {
@@ -91,12 +94,21 @@ export function createSandboxServer({
       } catch {
         return send(400, { error: 'Evento di prova non valido' });
       }
+      let outcome;
       try {
-        await record(event);
-        return send(200, { received: true });
+        outcome = await record(event) ? 'recorded' : 'ignored';
       } catch {
-        return send(503, { error: 'Evento di prova non applicato' });
+        outcome = 'retry';
       }
+      logWebhook?.({
+        time: new Date().toISOString(),
+        eventId: /^evt_[a-z0-9]{1,120}$/i.test(event.id ?? '') ? event.id : undefined,
+        eventType: /^[a-z_.]{1,100}$/.test(event.type ?? '') ? event.type : undefined,
+        outcome,
+      });
+      return outcome === 'retry'
+        ? send(503, { error: 'Evento di prova non applicato' })
+        : send(200, { received: true });
     }
     const shippingPath = req.url === '/shipping/quotes' || req.url === '/shipping/pickup-points';
     const refundPath = req.url === '/refund' && refundsEnabled;
@@ -260,6 +272,7 @@ if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) 
     stripeKey: process.env.MARKET_STRIPE_TEST_KEY,
     webhookSecret: process.env.MARKET_STRIPE_WEBHOOK_SECRET,
     returnOrigin: process.env.MARKET_CHECKOUT_RETURN_ORIGIN,
+    logWebhook: entry => console.log(JSON.stringify({ component: 'stripe-sandbox-webhook', ...entry })),
     refundsEnabled: process.env.MARKET_SANDBOX_REFUNDS_ENABLED === 'true',
     shippingProvider: process.env.MARKET_SHIPPING_QUOTES_ENABLED === 'true'
       ? sendcloud({ apiKey: process.env.MARKET_SENDCLOUD_API_KEY, apiSecret: process.env.MARKET_SENDCLOUD_API_SECRET })

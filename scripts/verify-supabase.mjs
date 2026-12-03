@@ -259,10 +259,12 @@ if (stripeKey) {
 
 const secret = 'whsec_local_fixture';
 const checkoutOrigin = 'http://localhost:3000';
+const webhookLog = [];
 const checkout = createSandboxServer({
   supabaseUrl:url.href, publishableKey:env.ANON_KEY || env.PUBLISHABLE_KEY,
   serviceKey:env.SERVICE_ROLE_KEY || env.SECRET_KEY, stripeKey:'sk_test_fixture',
   webhookSecret:secret, returnOrigin:checkoutOrigin,
+  logWebhook: entry => webhookLog.push(entry),
   stripeRequest:async (target, options) => {
     assert.equal(target,'https://api.stripe.com/v1/checkout/sessions');
     assert.equal(options.body.get('line_items[0][price_data][unit_amount]'),'1000');
@@ -297,6 +299,9 @@ try {
   const signature = 't='+timestamp+',v1='+createHmac('sha256',secret).update(timestamp+'.'+event).digest('hex');
   assert.equal((await send(signature)).status,200);
   assert.equal((await send(signature)).status,200);
+  assert.deepEqual(webhookLog.map(({ time, ...entry }) => entry), Array(2).fill({
+    eventId: 'evt_fixture', eventType: 'checkout.session.completed', outcome: 'recorded',
+  }));
   await data(buyer.db.rpc('confirm_sandbox_receipt',{ order_uuid:started.orderId }));
   const order = await data(buyer.db.from('sandbox_orders').select('state,pickup_day').eq('id',started.orderId).single());
   assert.equal(order.state,'received');
