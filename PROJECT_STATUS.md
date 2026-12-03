@@ -37,7 +37,7 @@
 ## Verifica degli account Stripe e Sendcloud
 
 - Disponibile il comando `node scripts/check-market-providers.mjs` per aprire una sessione Stripe esclusivamente di test e consultare una tariffa Sendcloud senza creare etichette.
-- Nell’ambiente corrente mancano le variabili necessarie. L’integrazione GitHub ha restituito HTTP 403 per la lettura dei nomi dei segreti Actions. La prova sugli account non è stata eseguita.
+- Stripe ha creato una sessione sandbox da 17,70 € usando il segreto GitHub Actions. Il checkout usa i metodi configurati nella sandbox. Nessun pagamento è stato completato. La prova Sendcloud attende le credenziali autorizzate. [Verifica Stripe](https://github.com/marketplace-app123/marketplace-app/actions/runs/47153831141).
 
 ## Risultati di collaudo
 
