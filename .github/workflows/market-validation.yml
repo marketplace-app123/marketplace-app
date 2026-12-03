@@ -105,7 +105,7 @@ jobs:
           backup="$(mktemp "$RUNNER_TEMP/market-db.XXXXXX")"
           restored_db="market_restore_check_${GITHUB_RUN_ID}"
           trap 'rm -f "$backup"' EXIT
-          docker exec "$db_container" pg_dump -U postgres -d postgres --format=custom > "$backup"
+          docker exec "$db_container" pg_dump -U postgres -d postgres --format=custom --exclude-schema=graphql_public > "$backup"
           docker exec "$db_container" createdb -U postgres --template=template0 "$restored_db"
           trap 'docker exec "$db_container" dropdb -U postgres "$restored_db"; rm -f "$backup"' EXIT
           docker exec -i "$db_container" sh -c '
