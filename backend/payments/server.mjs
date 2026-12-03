@@ -123,10 +123,32 @@ export function createSandboxServer({
           return send(429, { error: 'Troppe richieste. Riprova tra poco.' });
         }
         shippingRequests++;
-        const result = req.url === '/shipping/quotes'
-          ? await shippingProvider.rates(payload)
-          : await shippingProvider.servicePoints(payload);
-        return send(200, { data: result });
+        if (req.url === '/shipping/pickup-points') {
+          return send(200, { data: await shippingProvider.servicePoints(payload) });
+        }
+        let listing;
+        if (payload.listingId != null) {
+          if (!uuid.test(payload.listingId)) throw new ShippingInputError('Annuncio non valido');
+          listing = await unwrap(service.from('listings').select('id,updated_at')
+            .eq('id', payload.listingId).eq('status', 'active').in('kind', ['sale','lot'])
+            .neq('seller_id', data.user.id).maybeSingle());
+          if (!listing) return send(409, { error: 'Annuncio non disponibile' });
+        }
+        const rates = await shippingProvider.rates(payload);
+        if (!listing || !rates.length) return send(200, { data: rates });
+        const rows = rates.slice(0, 10).map(rate => ({
+          buyer_id: data.user.id, listing_id: listing.id, listing_updated_at: listing.updated_at,
+          shipping_cents: rate.cents, service_code: rate.id, delivery: payload.delivery,
+          origin_postal_code: payload.fromPostalCode, destination_postal_code: payload.toPostalCode,
+          packages: payload.packages.map(({ weightGrams, lengthCm, widthCm, heightCm }) =>
+            ({ weightGrams, lengthCm, widthCm, heightCm })),
+          service_point_id: payload.delivery === 'pickup' ? String(payload.servicePointId) : null,
+        }));
+        const saved = await unwrap(service.from('sandbox_shipping_quotes').insert(rows).select('id,service_code,shipping_cents'));
+        return send(200, { data: saved.map(quote => {
+          const rate = rates.find(item => item.id === quote.service_code && item.cents === quote.shipping_cents);
+          return { ...rate, quoteId: quote.id };
+        }) });
       } catch (error) {
         if (error instanceof ShippingInputError) return send(400, { error: error.message });
         return send(503, { error: 'Preventivi di spedizione temporaneamente non disponibili' });
@@ -136,18 +158,25 @@ export function createSandboxServer({
     try {
       payload = JSON.parse((await raw(req)).toString('utf8'));
       if (!uuid.test(payload?.listingId ?? '') || !uuid.test(payload?.requestId ?? '') ||
-          !['in_person','tucano_fiere'].includes(payload.fulfillment) ||
+          !['in_person','tucano_fiere','shipping'].includes(payload.fulfillment) ||
+          (payload.fulfillment === 'shipping' && (!shippingProvider || !uuid.test(payload.shippingQuoteId ?? ''))) ||
+          (payload.fulfillment !== 'shipping' && payload.shippingQuoteId != null) ||
           (payload.offerId != null && !uuid.test(payload.offerId)) ||
           (payload.fulfillment === 'tucano_fiere' && (typeof payload.pickupFairId !== 'string' ||
             !/^\d{4}-\d{2}-\d{2}$/.test(payload.pickupDay ?? '')))) throw new Error('request');
     } catch {
       return send(400, { error: 'Richiesta di prova non valida' });
     }
-    const { error: authError } = await client.auth.getUser(authorization.slice(7));
-    if (authError) return send(401, { error: 'Accesso richiesto' });
+    const { data: identity, error: authError } = await client.auth.getUser(authorization.slice(7));
+    if (authError || (payload.fulfillment === 'shipping' && !identity?.user?.email_confirmed_at)) return send(401, { error: 'Accesso richiesto' });
     let order;
     try {
-      order = await unwrap(client.rpc('reserve_sandbox_order', {
+      order = payload.fulfillment === 'shipping'
+        ? await unwrap(client.rpc('reserve_shipped_sandbox_order', {
+          item_uuid: payload.listingId, request_uuid: payload.requestId,
+          quote_uuid: payload.shippingQuoteId, agreed_offer: payload.offerId ?? null,
+        }))
+        : await unwrap(client.rpc('reserve_sandbox_order', {
         item_uuid: payload.listingId, request_uuid: payload.requestId,
         delivery: payload.fulfillment, agreed_offer: payload.offerId ?? null,
         pickup_fair: payload.pickupFairId ?? null, collection_day: payload.pickupDay ?? null,

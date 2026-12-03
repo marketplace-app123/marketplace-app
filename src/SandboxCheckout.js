@@ -1,6 +1,7 @@
 import React, { useEffect, useState } from 'react';
 import { Linking, Text, View } from 'react-native';
 import { randomUUID } from 'expo-crypto';
+import SandboxShipping, { sandboxShippingAvailable } from './SandboxShipping';
 import { db, result } from './supabase';
 import { fairDayKey, listingFairDays } from './ListingFairs';
 import { fairDate, tucanoAddress } from './fairs.mjs';
@@ -10,7 +11,8 @@ export const sandboxCheckoutAvailable = Boolean(endpoint);
 const euro = new Intl.NumberFormat('it-IT', { style: 'currency', currency: 'EUR' });
 const price = cents => euro.format(cents / 100);
 
-export default function SandboxCheckout({ listing, offer, Button, Choices, styles: s, run, busy }) {
+export default function SandboxCheckout({ listing, offer, Button, Choices, Field, styles: s, run, busy }) {
+  const [shippingQuote, setShippingQuote] = useState(null);
   const [delivery, setDelivery] = useState('in_person');
   const [requestId, setRequestId] = useState(null);
   const [checkout, setCheckout] = useState(null);
@@ -34,12 +36,19 @@ export default function SandboxCheckout({ listing, offer, Button, Choices, style
       headers: { Authorization: 'Bearer ' + session.access_token, 'Content-Type': 'application/json' },
       body: JSON.stringify({
         listingId: listing, requestId: id, fulfillment: delivery, offerId: offer?.id,
+        shippingQuoteId: delivery === 'shipping' ? shippingQuote?.quoteId : undefined,
         pickupFairId: delivery === 'tucano_fiere' ? chosen?.fair_id : undefined,
         pickupDay: delivery === 'tucano_fiere' ? chosen?.day : undefined,
       }),
     });
     const data = await response.json();
-    if (!response.ok) throw new Error(data.error || 'Checkout di prova non disponibile.');
+    if (!response.ok) {
+      if (response.status === 409 && delivery === 'shipping') {
+        setRequestId(null);
+        setShippingQuote(null);
+      }
+      throw new Error(data.error || 'Checkout di prova non disponibile.');
+    }
     const checkoutUrl = new URL(data.url);
     if (checkoutUrl.origin !== 'https://checkout.stripe.com' || !data.id.startsWith('cs_test_')) {
       throw new Error('Collegamento al checkout di prova non valido.');
@@ -50,9 +59,19 @@ export default function SandboxCheckout({ listing, offer, Button, Choices, style
   return <View style={s.card}>
     <Text style={s.heading}>Acquisto di prova</Text>
     <Text>Usa esclusivamente dati di test. Questa operazione non trasferisce denaro reale.</Text>
-    {!requestId && <Choices values={pickupDays.length
-      ? { in_person: 'Ritiro a mano', tucano_fiere: 'Ritiro a Tucano Fiere' }
-      : { in_person: 'Ritiro a mano' }} value={delivery} onChange={setDelivery} />}
+    {!requestId && <Choices values={{
+      in_person: 'Ritiro a mano',
+      ...(pickupDays.length > 0 && { tucano_fiere: 'Ritiro a Tucano Fiere' }),
+      ...(sandboxShippingAvailable && { shipping: 'Spedizione' }),
+    }} value={delivery} onChange={value => {
+      if (busy) return;
+      setDelivery(value);
+      setShippingQuote(null);
+    }} />}
+    {delivery === 'shipping' && !requestId && <SandboxShipping listing={listing} onQuote={setShippingQuote}
+      Button={Button} Choices={Choices} Field={Field} styles={s} run={run} busy={busy} />}
+    {delivery === 'shipping' && shippingQuote && !checkout &&
+      <Text>Spedizione scelta: {shippingQuote.name || shippingQuote.id} · {price(shippingQuote.cents)}</Text>}
     {delivery === 'tucano_fiere' && <>
       <Text>{tucanoAddress}</Text>
       {!requestId && <Choices values={Object.fromEntries(pickupDays.map(row => [
@@ -67,6 +86,6 @@ export default function SandboxCheckout({ listing, offer, Button, Choices, style
       <Text style={s.price}>Totale: {price(checkout.quote.totalCents)}</Text>
       <Button label="Apri Stripe in modalità di prova" disabled={busy}
         onPress={() => run(() => Linking.openURL(checkout.url))} />
-    </> : <Button label="Prepara riepilogo di prova" disabled={busy || (delivery === 'tucano_fiere' && !chosen)} onPress={() => run(prepare)} />}
+    </> : <Button label="Prepara riepilogo di prova" disabled={busy || (delivery === 'tucano_fiere' && !chosen) || (delivery === 'shipping' && !shippingQuote)} onPress={() => run(prepare)} />}
   </View>;
 }

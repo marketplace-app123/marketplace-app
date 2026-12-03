@@ -176,6 +176,30 @@ test('migrations enforce ownership, moderation, chat visibility, blocking and pr
     await assert.rejects(pg.query(reserve, [listing,requestId]), /disabilitati/);
     await pg.exec('reset role; update public.commercial_settings set sandbox_orders_enabled=true');
     await actAs(buyer);
+    const shipListing = '00000000-0000-0000-0000-000000000075';
+    const shipRequest = '00000000-0000-0000-0000-000000000076';
+    const shipQuote = '00000000-0000-0000-0000-000000000077';
+    const ship = "select (public.reserve_shipped_sandbox_order($1,$2,$3,null)).*";
+    await pg.exec('reset role');
+    await pg.query(`insert into public.listings(id,seller_id,title,description,price_cents,category,city,status)
+      values ($1,$2,'Sedia','Descrizione',1000,'Casa','Roma','active')`, [shipListing,seller]);
+    await pg.query(`insert into public.sandbox_shipping_quotes
+      (id,buyer_id,listing_id,listing_updated_at,shipping_cents,service_code,delivery,origin_postal_code,destination_postal_code,packages,expires_at)
+      select $1,$2,id,updated_at,650,'fixture','home','27050','00144','[{}]',now()-interval '1 minute'
+      from public.listings where id=$3`, [shipQuote,buyer,shipListing]);
+    await actAs(buyer);
+    await assert.rejects(pg.query(ship, [shipListing,shipRequest,shipQuote]), /scaduto/);
+    await assert.rejects(pg.query('select * from public.sandbox_shipping_quotes'), /permission denied/);
+    await pg.exec("reset role; update public.sandbox_shipping_quotes set expires_at=now()+interval '10 minutes'");
+    await actAs(outsider);
+    await assert.rejects(pg.query(ship, [shipListing,shipRequest,shipQuote]), /non disponibile/);
+    await actAs(buyer);
+    await assert.rejects(pg.query(ship, [listing,shipRequest,shipQuote]), /non disponibile/);
+    const shipped = (await pg.query(ship, [shipListing,shipRequest,shipQuote])).rows[0];
+    assert.equal(shipped.total_cents,1770);
+    assert.equal(shipped.fulfillment,'shipping');
+    assert.equal((await pg.query(ship, [shipListing,shipRequest,shipQuote])).rows[0].id,shipped.id);
+    await assert.rejects(pg.query(reserve, [shipListing,shipRequest]), /diversa/);
     const pickupReserve = "select (public.reserve_sandbox_order($1,$2,'tucano_fiere',null,$3,$4)).*";
     await assert.rejects(pg.query(pickupReserve, [listing,requestId,'invented',selections[0].day]), /ritiro in fiera/);
     const pickupArgs = [listing,requestId,selections[0].fair_id,selections[0].day];
@@ -214,7 +238,7 @@ test('migrations enforce ownership, moderation, chat visibility, blocking and pr
     await actAs(outsider);
     assert.deepEqual((await pg.query('select * from public.sandbox_order_reviews')).rows,[]);
     await actAs(buyer);
-    assert.equal((await pg.query('select state from public.sandbox_orders')).rows[0].state,'received');
+    assert.equal((await pg.query('select state from public.sandbox_orders where listing_id=$1',[listing])).rows[0].state,'received');
   } finally {
     await pg.close();
   }

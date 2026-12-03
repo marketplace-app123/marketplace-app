@@ -62,3 +62,57 @@ test('shipping HTTP routes authenticate before consulting Sendcloud and stay off
   assert.equal((await post(quotes, quote)).status, 429);
   assert.equal(providerCalls, 29);
 });
+
+test('checkout charges the shipping amount saved by the server, ignoring client amounts', async t => {
+  const listingId = '00000000-0000-0000-0000-000000000075';
+  const buyerId = '00000000-0000-0000-0000-000000000001';
+  const quoteId = '00000000-0000-0000-0000-000000000077';
+  const orderId = '00000000-0000-0000-0000-000000000078';
+  let saved;
+  const supabaseUrl = await listen(createServer(async (req, res) => {
+    res.setHeader('content-type', 'application/json');
+    const chunks = [];
+    for await (const chunk of req) chunks.push(chunk);
+    const body = chunks.length ? JSON.parse(Buffer.concat(chunks).toString()) : null;
+    const path = new URL(req.url, 'http://localhost').pathname;
+    if (path === '/auth/v1/user') {
+      res.end(JSON.stringify({ id: buyerId, email_confirmed_at: '2026-12-03T00:00:00Z' }));
+    } else if (path === '/rest/v1/listings') {
+      res.end(JSON.stringify([{ id: listingId, updated_at: '2026-12-03T00:00:00Z' }]));
+    } else if (path === '/rest/v1/sandbox_shipping_quotes') {
+      assert.equal(req.headers.authorization, 'Bearer service-fixture');
+      [saved] = body;
+      assert.equal(saved.shipping_cents, 650);
+      assert.equal(saved.buyer_id, buyerId);
+      res.end(JSON.stringify([{ id: quoteId, service_code: saved.service_code, shipping_cents: saved.shipping_cents }]));
+    } else if (path === '/rest/v1/rpc/reserve_shipped_sandbox_order') {
+      assert.equal(req.headers.authorization, 'Bearer buyer-fixture');
+      assert.deepEqual(body, { item_uuid: listingId, request_uuid: orderId, quote_uuid: quoteId, agreed_offer: null });
+      res.end(JSON.stringify({ id: orderId, state: 'reserved', item_cents: 1000, shipping_cents: saved.shipping_cents, protection_cents: 120 }));
+    } else {
+      res.writeHead(404);
+      res.end('{}');
+    }
+  }), t);
+  const base = await listen(createSandboxServer({
+    supabaseUrl, publishableKey: 'fixture', serviceKey: 'service-fixture', stripeKey: 'sk_test_fixture',
+    webhookSecret: 'whsec_fixture', returnOrigin: 'https://market.example',
+    shippingProvider: { rates: async () => [{ id: 'home', name: 'Domicilio', cents: 650 }] },
+    stripeRequest: async (target, spec) => {
+      assert.equal(spec.body.get('line_items[1][price_data][unit_amount]'), '650');
+      return Response.json({ id: 'cs_test_mock', livemode: false, currency: 'eur', amount_total: 1770,
+        url: 'https://checkout.stripe.com/c/pay/cs_test_mock' });
+    },
+  }), t);
+  const post = (path, body) => fetch(base + path, { method: 'POST',
+    headers: { authorization: 'Bearer buyer-fixture', 'content-type': 'application/json' },
+    body: JSON.stringify(body) });
+  const quotation = await post('/shipping/quotes', { listingId, delivery: 'home', fromPostalCode: '27050',
+    toPostalCode: '00144', shippingCents: 1, packages: [{ weightGrams: 500, lengthCm: 20, widthCm: 10, heightCm: 5 }] });
+  assert.equal(quotation.status, 200);
+  assert.equal((await quotation.json()).data[0].quoteId, quoteId);
+  const checkout = await post('/checkout', { listingId, requestId: orderId, fulfillment: 'shipping',
+    shippingQuoteId: quoteId, shippingCents: 1 });
+  assert.equal(checkout.status, 200);
+  assert.equal((await checkout.json()).quote.totalCents, 1770);
+});

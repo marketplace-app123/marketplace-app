@@ -61,6 +61,6 @@ export default function Offers({ conversation, user, Button, Field, Choices, sty
     </View>}
     {sandboxCheckoutAvailable && accepted && conversation.buyer === user && <SandboxCheckout
       key={accepted.id} listing={conversation.listing} offer={accepted}
-      Button={Button} Choices={Choices} styles={s} run={run} busy={busy} />}
+      Button={Button} Choices={Choices} Field={Field} styles={s} run={run} busy={busy} />}
   </View>;
 }
