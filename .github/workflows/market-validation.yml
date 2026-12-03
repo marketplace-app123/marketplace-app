@@ -103,21 +103,34 @@ jobs:
             exit 1
           fi
           backup="$(mktemp "$RUNNER_TEMP/market-db.XXXXXX")"
+          restore_list="$(mktemp "$RUNNER_TEMP/market-db-list.XXXXXX")"
           restored_db="market_restore_check_${GITHUB_RUN_ID}"
-          trap 'rm -f "$backup"' EXIT
-          docker exec "$db_container" pg_dump -U postgres -d postgres --format=custom --no-acl > "$backup"
+          container_list="/tmp/$restored_db.list"
+          trap 'rm -f "$backup" "$restore_list"' EXIT
+          docker exec "$db_container" pg_dump -U postgres -d postgres --format=custom > "$backup"
+          # Supabase recreates the generated GraphQL entry points separately.
+          docker exec -i "$db_container" pg_restore --list < "$backup" \
+            | awk '!/ ACL graphql_public /' > "$restore_list"
+          docker cp "$restore_list" "$db_container:$container_list"
           docker exec "$db_container" createdb -U postgres --template=template0 "$restored_db"
-          trap 'docker exec "$db_container" dropdb -U postgres "$restored_db"; rm -f "$backup"' EXIT
+          trap 'docker exec "$db_container" dropdb -U postgres "$restored_db"; rm -f "$backup" "$restore_list"' EXIT
           docker exec -i "$db_container" sh -c '
-            PGPASSWORD="$POSTGRES_PASSWORD" exec pg_restore -h 127.0.0.1 -U supabase_admin --no-acl --exit-on-error -d "$1"
-          ' sh "$restored_db" < "$backup"
-          for table in public.listings public.sandbox_orders auth.users storage.objects; do
-            query="select count(*) from $table"
-            expected="$(docker exec "$db_container" psql -U postgres -d postgres -Atc "$query")"
-            actual="$(docker exec "$db_container" psql -U postgres -d "$restored_db" -Atc "$query")"
+            PGPASSWORD="$POSTGRES_PASSWORD" exec pg_restore -h 127.0.0.1 -U supabase_admin --use-list="$2" --exit-on-error -d "$1"
+          ' sh "$restored_db" "$container_list" < "$backup"
+          compare_query() {
+            local query="$1"
+            local expected actual
+            expected="$(docker exec "$db_container" psql -U postgres -d postgres -v ON_ERROR_STOP=1 -Atc "$query")"
+            actual="$(docker exec "$db_container" psql -U postgres -d "$restored_db" -v ON_ERROR_STOP=1 -Atc "$query")"
             test "$actual" = "$expected"
+          }
+          for table in public.listings public.sandbox_orders auth.users storage.objects; do
+            compare_query "select count(*) from $table"
             printf '%s: conteggio ripristinato verificato\n' "$table"
           done
+          compare_query "select relname, relrowsecurity, relacl from pg_class where relnamespace = 'public'::regnamespace and relkind in ('r', 'v', 'S') order by relname"
+          compare_query "select tablename, policyname, roles, cmd, qual, with_check from pg_policies where schemaname = 'public' order by tablename, policyname"
+          echo "Permessi delle tabelle e policy del marketplace verificati"
       - name: Stop isolated Supabase
         if: always() && env.MARKET_LOCAL_PROJECT_DIR != ''
         run: supabase --workdir "$MARKET_LOCAL_PROJECT_DIR" stop
