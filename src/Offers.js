@@ -9,7 +9,7 @@ const statusLabels = {
   open: 'In attesa', countered: 'Controfferta inviata', accepted: 'Accettata', declined: 'Rifiutata', withdrawn: 'Ritirata',
 };
 
-export default function Offers({ conversation, user, Button, Field, Choices, styles: s, run, busy }) {
+export default function Offers({ conversation, user, onNativeCheckoutOpened, Button, Field, Choices, styles: s, run, busy }) {
   const [offers, setOffers] = useState([]);
   const [ready, setReady] = useState(false);
   const [price, setPrice] = useState('');
@@ -60,7 +60,7 @@ export default function Offers({ conversation, user, Button, Field, Choices, sty
       </> : <Button quiet label="Ritira offerta" disabled={busy} onPress={() => run(() => decide('withdrawn'))} />}
     </View>}
     {sandboxCheckoutAvailable && accepted && conversation.buyer === user && <SandboxCheckout
-      key={accepted.id} listing={conversation.listing} offer={accepted}
+      key={accepted.id} listing={conversation.listing} offer={accepted} onNativeCheckoutOpened={onNativeCheckoutOpened}
       Button={Button} Choices={Choices} Field={Field} styles={s} run={run} busy={busy} />}
   </View>;
 }

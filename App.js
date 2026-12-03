@@ -267,6 +267,15 @@ function Marketplace() {
     if (next === 'Chat') run(loadConversations);
   }
 
+  function showOrdersAfterNativeCheckout() {
+    setDetail(null);
+    setStorefront(null);
+    setConversation(null);
+    setCalendarOpen(false);
+    setTab('Profilo');
+    setPaymentNotice('Quando torni nell’app, controlla lo stato nei tuoi ordini di prova.');
+  }
+
   async function openListing(item) {
     setDetail(item);
     setDetailPhotos([]);
@@ -464,7 +473,8 @@ function Marketplace() {
               }
             })} />
           {sandboxCheckoutAvailable && detail.seller_id !== user && detail.kind !== 'wanted' && detail.price_cents > 0 &&
-            <SandboxCheckout key={detail.id} listing={detail.id} Button={Button} Choices={Choices} Field={Field} styles={s} run={run} busy={busy} />}
+            <SandboxCheckout key={detail.id} listing={detail.id} onNativeCheckoutOpened={showOrdersAfterNativeCheckout}
+              Button={Button} Choices={Choices} Field={Field} styles={s} run={run} busy={busy} />}
           <Field label="Motivo della segnalazione" value={report} onChangeText={setReport} maxLength={500} />
           {detail.seller_id !== user && <Button quiet disabled={busy || report.trim().length < 5} label="Segnala venditore"
             onPress={() => run(async () => {
@@ -545,7 +555,7 @@ function Marketplace() {
           <Button quiet label="Aggiorna messaggi" disabled={busy}
             onPress={() => run(() => openConversation(conversation.id, conversation.recipient, conversation.kind, conversation.listing, conversation.buyer))} />
           {conversation.kind && conversation.kind !== 'wanted' && <Offers key={conversation.id} conversation={conversation}
-            user={user} Button={Button} Field={Field} Choices={Choices} styles={s} run={run} busy={busy} />}
+            user={user} onNativeCheckoutOpened={showOrdersAfterNativeCheckout} Button={Button} Field={Field} Choices={Choices} styles={s} run={run} busy={busy} />}
           {messages.map(item => <View key={item.id} style={s.card}>
             <Text style={s.meta}>{item.sender_id === user ? 'Tu' : 'Interlocutore'}</Text>
             <Text>{item.body}</Text>

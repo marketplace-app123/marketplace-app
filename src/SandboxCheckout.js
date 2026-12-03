@@ -39,7 +39,7 @@ export function openSandboxCheckout(url) {
   return Linking.openURL(url);
 }
 
-export default function SandboxCheckout({ listing, offer, Button, Choices, Field, styles: s, run, busy }) {
+export default function SandboxCheckout({ listing, offer, onNativeCheckoutOpened, Button, Choices, Field, styles: s, run, busy }) {
   const [shippingQuote, setShippingQuote] = useState(null);
   const [delivery, setDelivery] = useState('in_person');
   const [requestId, setRequestId] = useState(null);
@@ -99,7 +99,10 @@ export default function SandboxCheckout({ listing, offer, Button, Choices, Field
       <Text>Protezione acquisti: {price(checkout.quote.protectionCents)}</Text>
       <Text style={s.price}>Totale: {price(checkout.quote.totalCents)}</Text>
       <Button label="Apri Stripe in modalità di prova" disabled={busy}
-        onPress={() => run(() => openSandboxCheckout(checkout.url))} />
+        onPress={() => run(async () => {
+          await openSandboxCheckout(checkout.url);
+          if (Platform.OS !== 'web') onNativeCheckoutOpened();
+        })} />
     </> : <Button label="Prepara riepilogo di prova" disabled={busy || (delivery === 'tucano_fiere' && !chosen) || (delivery === 'shipping' && !shippingQuote)} onPress={() => run(prepare)} />}
   </View>;
 }
