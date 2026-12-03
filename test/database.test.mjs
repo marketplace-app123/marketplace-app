@@ -47,6 +47,10 @@ test('migrations enforce ownership, moderation, chat visibility, blocking and pr
       await pg.exec("reset role; set role authenticated; select set_config('request.jwt.claim.sub','" + id + "',false)");
     }
     await actAs(buyer);
+    const reportId = (await pg.query("insert into public.reports(listing_id,reason) values ($1,'Motivo da verificare') returning id",[listing])).rows[0].id;
+    const reviewReport = 'select public.review_market_report($1,$2,$3)';
+    await assert.rejects(pg.query(reviewReport,[reportId,'reviewing',null]), /riservato/);
+    await assert.rejects(pg.query("insert into public.reports(reported_user_id,reason,review_state) values ($1,'Motivo da verificare','reviewing')",[seller]), /permission denied/);
     const privacyRpc = "select public.request_market_privacy('export') as id";
     const privacyId = (await pg.query(privacyRpc)).rows[0].id;
     assert.equal((await pg.query(privacyRpc)).rows[0].id, privacyId);
@@ -125,6 +129,19 @@ test('migrations enforce ownership, moderation, chat visibility, blocking and pr
     assert.notEqual((await pg.query(privacyRpc)).rows[0].id, privacyId);
     await actAs(outsider);
 
+    await assert.rejects(pg.query(reviewReport,[reportId,'dismissed','Decisione di prova']), /non disponibile/);
+    await pg.query(reviewReport,[reportId,'reviewing',null]);
+    await assert.rejects(pg.query(reviewReport,[reportId,'dismissed','breve']), /non disponibile/);
+    await pg.query(reviewReport,[reportId,'dismissed','Decisione di prova']);
+    await assert.rejects(pg.query(reviewReport,[reportId,'reviewing',null]), /non disponibile/);
+    assert.equal((await pg.query("select count(*)::integer as count from public.admin_activity where action='report.review' and target=$1",
+      [reportId])).rows[0].count,2);
+    await actAs(seller);
+    assert.deepEqual((await pg.query('select decision_reason from public.reports where id=$1',[reportId])).rows,[]);
+    await actAs(buyer);
+    assert.deepEqual((await pg.query('select decision_reason from public.reports where id=$1',[reportId])).rows,
+      [{ decision_reason:'Decisione di prova' }]);
+    await actAs(outsider);
     await pg.query("select public.moderate_listing($1,true)", [listing]);
     await pg.query("select public.confirm_exhibitor_attendance($1,'tucano-1',now()-interval '29 days')",[seller]);
     await pg.query("select public.confirm_exhibitor_attendance($1,'tucano-2',now()-interval '31 days')",[buyer]);

@@ -73,6 +73,32 @@ function DisputeResolution({ item, Button, Field, styles: s, run, busy, onUpdate
   </View>;
 }
 
+function ReportReview({ item, Button, Field, styles: s, run, busy, onUpdate }) {
+  const [reason, setReason] = useState('');
+  async function review(nextState) {
+    await result(db.rpc('review_market_report', {
+      report_uuid: item.id, next_state: nextState,
+      explanation: nextState === 'reviewing' ? null : reason,
+    }));
+    await onUpdate();
+  }
+
+  return <View style={s.card}>
+    <Text>{item.reason}</Text>
+    <Text selectable>{item.listing_id || item.reported_user_id}</Text>
+    <Text>{new Date(item.created_at).toLocaleDateString('it-IT')}</Text>
+    {item.review_state === 'open' ? <Button quiet label="Prendi in carico" disabled={busy}
+      onPress={() => run(() => review('reviewing'))} /> : <>
+      <Field label="Motivazione visibile a chi ha segnalato" value={reason} onChangeText={setReason}
+        maxLength={1000} multiline editable={!busy} />
+      <Button quiet label="Registra intervento già eseguito" disabled={busy || reason.trim().length < 10}
+        onPress={() => run(() => review('action_taken'))} />
+      <Button quiet label="Archivia senza intervento" disabled={busy || reason.trim().length < 10}
+        onPress={() => run(() => review('dismissed'))} />
+    </>}
+  </View>;
+}
+
 export default function AdminPanel({ Button, Field, styles: s, run, busy, onClose, photosFor }) {
   const [authorized, setAuthorized] = useState(false);
   const [enrollment, setEnrollment] = useState(null);
@@ -97,7 +123,7 @@ export default function AdminPanel({ Button, Field, styles: s, run, busy, onClos
       result(db.from('commercial_settings').select('*').single()),
       result(db.from('promotion_prices').select('*').order('code')),
       result(db.from('listings').select('*').eq('status', 'pending').order('created_at').limit(50)),
-      result(db.from('reports').select('*').order('created_at', { ascending: false }).limit(50)),
+      result(db.from('reports').select('*').in('review_state', ['open','reviewing']).order('created_at').limit(50)),
       result(db.from('privacy_requests').select('*').in('state', ['open', 'processing']).order('created_at').limit(50)),
       result(db.from('sandbox_buyer_disputes').select('order_id,reason,created_at,outcome,outcome_reason,refund_requested_at,sandbox_orders(state)')
         .order('created_at', { ascending: false }).limit(50)),
@@ -169,11 +195,10 @@ export default function AdminPanel({ Button, Field, styles: s, run, busy, onClos
             await load();
           })} />)}</View>
       </View>)}
-      <Text style={s.heading}>Segnalazioni recenti</Text>
-      {!reports.length && <Text>Nessuna segnalazione.</Text>}
-      {reports.map(report => <View style={s.card} key={report.id}>
-        <Text>{report.reason}</Text><Text selectable>{report.listing_id || report.reported_user_id}</Text>
-      </View>)}
+      <Text style={s.heading}>Segnalazioni da esaminare</Text>
+      {!reports.length && <Text>Nessuna segnalazione da esaminare.</Text>}
+      {reports.map(report => <ReportReview key={report.id} item={report}
+        Button={Button} Field={Field} styles={s} run={run} busy={busy} onUpdate={load} />)}
       <Text style={s.heading}>Contestazioni degli acquisti di prova</Text>
       {!disputes.length && <Text>Nessuna contestazione ricevuta.</Text>}
       {disputes.map(item => <DisputeResolution key={item.order_id} item={item}

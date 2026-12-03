@@ -1,4 +1,5 @@
 import PrivacyRequests from './src/PrivacyRequests';
+import ReportHistory from './src/ReportHistory';
 import FairCalendar from './src/FairCalendar';
 import ListingFairs, { ListingFairDetails, listingFairDays } from './src/ListingFairs';
 import React, { useEffect, useRef, useState } from 'react';
@@ -570,6 +571,7 @@ function Marketplace() {
           {profile && <>
             <PrivacyRequests key={user} user={user} Button={Button} styles={s} run={run}
               busy={busy} setNotice={setNotice} />
+            <ReportHistory key={user + ':reports'} user={user} Button={Button} styles={s} run={run} busy={busy} />
             {sandboxCheckoutAvailable && <SandboxOrders user={user} Button={Button} Choices={Choices} Field={Field} styles={s} run={run} busy={busy} />}
             <Text style={s.heading}>I tuoi annunci</Text>
             <Button quiet label="Aggiorna i tuoi annunci" disabled={busy} onPress={() => run(loadOwn)} />

@@ -57,6 +57,8 @@
 
 - La riconciliazione Stripe riconosce eventi distinti per lo stesso pagamento o rimborso già registrato. Il replay non riapre un ordine rimborsato. I test rifiutano eventi con importo o riferimento di pagamento non coerenti.
 
+- Le segnalazioni di annunci e utenti entrano in una coda amministrativa con MFA. Il moderatore registra la presa in carico e l’esito motivato, con audit. L’autore consulta le proprie segnalazioni dal profilo. Le azioni sul contenuto e sull’account restano separate dalla registrazione della decisione.
+
 ## Risultati di collaudo
 
 - Test offline: PostgreSQL integrato per migrazioni/RLS, MFA, finestre commerciali, moderazione, chat, offerte, coda social e ordini; test Node per centesimi, idempotenza e firme.
