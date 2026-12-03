@@ -78,6 +78,7 @@ jobs:
           printf 'MARKET_PLAYWRIGHT_MODULE=%s\n' "$RUNNER_TEMP/market-browser/node_modules/playwright/index.mjs" >> "$GITHUB_ENV"
       - run: node scripts/verify-supabase.mjs
         env:
+          MARKET_STRIPE_REFUND_CHECK: ${{ github.event_name == 'push' && contains(github.event.head_commit.message, '[stripe-refund]') }}
           MARKET_STRIPE_MANUAL: ${{ github.event_name == 'push' && contains(github.event.head_commit.message, '[stripe-manual]') }}
           MARKET_STRIPE_TEST_KEY: ${{ github.event_name == 'push' && github.ref == 'refs/heads/eventiefiere-market-v3' && secrets.MARKET_STRIPE_TEST_KEY || '' }}
       - name: Stop isolated Supabase

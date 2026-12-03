@@ -143,10 +143,11 @@ if (stripeKey) {
     supabaseUrl:url.href, publishableKey:env.ANON_KEY || env.PUBLISHABLE_KEY,
     serviceKey:env.SERVICE_ROLE_KEY || env.SECRET_KEY, stripeKey,
     webhookSecret:signingSecret, returnOrigin:'https://example.com', shippingProvider,
+    refundsEnabled:process.env.MARKET_STRIPE_REFUND_CHECK === 'true',
   });
-  async function stripe(path, method = 'GET') {
+  async function stripe(path, method = 'GET', body) {
     const response = await fetch('https://api.stripe.com/v1/' + path, {
-      method, headers: { authorization: 'Bearer ' + stripeKey },
+      method, body, headers: { authorization: 'Bearer ' + stripeKey },
       redirect:'error', signal:AbortSignal.timeout(10000),
     });
     assert.ok(response.ok, 'Stripe sandbox HTTP ' + response.status);
@@ -195,6 +196,60 @@ if (stripeKey) {
     const order = await data(buyer.db.from('sandbox_orders').select('state,total_cents,shipping_service_point_name').eq('id',started.orderId).single());
     assert.deepEqual(order,{ state:'expired',total_cents:1770,shipping_service_point_name:'Punto di collaudo' });
     console.log('Stripe sandbox: sessione con spedizione simulata creata e fatta scadere, evento Stripe riprodotto localmente e ordine aggiornato.');
+    if (process.env.MARKET_STRIPE_REFUND_CHECK === 'true') {
+      const fixtureListing = await data(operator.from('listings').insert({
+        seller_id:seller.id,title:'Rimborso sandbox CI',description:'Dati sintetici',
+        city:'Codevilla',category:'Casa',price_cents:100,status:'active',
+      }).select('id').single());
+      const fixtureOrder = await data(buyer.db.rpc('reserve_sandbox_order', {
+        item_uuid:fixtureListing.id,request_uuid:randomUUID(),delivery:'in_person',
+      }));
+      const intent = await stripe('payment_intents','POST',new URLSearchParams({
+        amount:String(fixtureOrder.total_cents),currency:'eur',payment_method:'pm_card_visa',confirm:'true',
+        'automatic_payment_methods[enabled]':'true','automatic_payment_methods[allow_redirects]':'never',
+        'metadata[order_id]':fixtureOrder.id,
+      }));
+      assert.ok(intent.livemode === false && intent.status === 'succeeded','Pagamento sintetico Stripe non riuscito');
+      await data(operator.rpc('record_sandbox_payment', {
+        order_uuid:fixtureOrder.id,event_id:'evt_'+randomUUID().replaceAll('-',''),event_kind:'paid',
+        intent_id:intent.id,paid_cents:fixtureOrder.total_cents,payment_currency:'eur',
+      }));
+      await data(buyer.db.rpc('open_sandbox_buyer_dispute', {
+        order_uuid:fixtureOrder.id,dispute_reason:'Richiesta sintetica di collaudo',
+      }));
+      const { session: adminSession } = await data(third.db.auth.getSession());
+      const refund = () => fetch(base+'/refund', {
+        method:'POST',
+        headers:{ authorization:'Bearer '+adminSession.access_token,'content-type':'application/json' },
+        body:JSON.stringify({ orderId:fixtureOrder.id }),
+      });
+      assert.equal((await refund()).status,202,'Stripe non ha accettato il rimborso sandbox');
+      assert.equal((await refund()).status,202,'Il secondo tentativo non è stato idempotente');
+
+      let refundedEvent;
+      for (let attempt = 0; attempt < 15 && !refundedEvent; attempt++) {
+        const feed = await stripe('events?type=charge.refunded&limit=100');
+        refundedEvent = feed.data.find(item => item.livemode === false && item.data?.object?.payment_intent === intent.id);
+        if (!refundedEvent) await new Promise(resolve => setTimeout(resolve,1000));
+      }
+      assert.ok(refundedEvent,'Stripe non ha restituito l’evento di rimborso');
+      const refundBody = JSON.stringify(refundedEvent);
+      const refundTimestamp = Math.floor(Date.now()/1000);
+      const refundSignature = 't='+refundTimestamp+',v1='+
+        createHmac('sha256',signingSecret).update(refundTimestamp+'.'+refundBody).digest('hex');
+      const deliverRefund = () => fetch(base+'/webhook',{
+        method:'POST', headers:{ 'stripe-signature':refundSignature }, body:refundBody,
+      });
+      assert.equal((await deliverRefund()).status,200);
+      assert.equal((await deliverRefund()).status,200);
+      const updated = await data(buyer.db.from('sandbox_orders').select('state').eq('id',fixtureOrder.id).single());
+      assert.equal(updated.state,'refunded');
+      await data(third.db.rpc('resolve_sandbox_buyer_dispute',{
+        order_uuid:fixtureOrder.id,next_outcome:'refunded',explanation:'Rimborso sandbox confermato da Stripe',
+      }));
+      console.log('Stripe sandbox: rimborso integrale di prova confermato, replay idempotente e ordine rimborsato.');
+    }
+
   } finally {
     await new Promise((resolve,reject) => liveSandbox.close(error => error ? reject(error) : resolve()));
   }
