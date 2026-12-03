@@ -144,6 +144,18 @@ function Marketplace() {
       if (error) setNotice('Link scaduto o già utilizzato.');
       else if (path === 'auth/recovery') { setMode('newPassword'); setTab('Profilo'); }
     }
+    if (Platform.OS === 'web' && sandboxCheckoutAvailable) {
+      const current = new URL(window.location.href);
+      const payment = current.searchParams.get('payment');
+      if (payment === 'return' || payment === 'cancel') {
+        setTab('Profilo');
+        setNotice(payment === 'return'
+          ? 'Se hai completato il pagamento, lo stato dell’ordine si aggiorna dopo la conferma di Stripe.'
+          : 'Se hai annullato il pagamento, puoi controllare lo stato nei tuoi ordini.');
+        current.searchParams.delete('payment');
+        window.history.replaceState(window.history.state, '', current.href);
+      }
+    }
     const links = Linking.addEventListener('url', event => handleLink(event.url));
     Linking.getInitialURL().then(handleLink).catch(() => {});
     return () => { active = false; subscription.unsubscribe(); state.remove(); links.remove(); };

@@ -1,5 +1,5 @@
 import React, { useEffect, useState } from 'react';
-import { Text, View } from 'react-native';
+import { AppState, Text, View } from 'react-native';
 import { db, result } from './supabase';
 import { fairDate, tucanoAddress } from './fairs.mjs';
 
@@ -19,8 +19,21 @@ export default function SandboxOrders({ user, Button, Choices, Field, styles: s,
 
   useEffect(() => {
     let current = true;
-    query().then(rows => { if (current) setOrders(rows); }).catch(() => {});
-    return () => { current = false; };
+    let latest = 0;
+    function refresh() {
+      const request = ++latest;
+      query().then(rows => {
+        if (current && request === latest) setOrders(rows);
+      }).catch(() => {});
+    }
+    refresh();
+    const subscription = AppState.addEventListener('change', state => {
+      if (state === 'active') refresh();
+    });
+    return () => {
+      current = false;
+      subscription.remove();
+    };
   }, [user]);
 
   return <View style={s.card}>
