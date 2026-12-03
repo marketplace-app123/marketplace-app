@@ -108,7 +108,7 @@ jobs:
           docker exec "$db_container" pg_dump -U postgres -d postgres --format=custom > "$backup"
           docker exec "$db_container" createdb -U postgres --template=template0 "$restored_db"
           trap 'docker exec "$db_container" dropdb -U postgres "$restored_db"; rm -f "$backup"' EXIT
-          docker exec -i "$db_container" pg_restore -U postgres --exit-on-error -d "$restored_db" < "$backup"
+          docker exec -i "$db_container" pg_restore -U supabase_admin --exit-on-error -d "$restored_db" < "$backup"
           for table in public.listings public.sandbox_orders auth.users storage.objects; do
             query="select count(*) from $table"
             expected="$(docker exec "$db_container" psql -U postgres -d postgres -Atc "$query")"
