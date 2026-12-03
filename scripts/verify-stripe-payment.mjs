@@ -9,6 +9,8 @@ export async function verifyStripePayment({ stripeKey, supabaseUrl, publishableK
   assert.ok(/^sk_test_[a-z0-9]+$/i.test(stripeKey), 'È richiesta una chiave Stripe di test');
   const { chromium } = await import(process.env.MARKET_PLAYWRIGHT_MODULE);
   const target = 'http://127.0.0.1:3101';
+  const manual = process.env.MARKET_STRIPE_MANUAL === 'true';
+  const returnOrigin = manual ? 'https://example.com' : 'http://localhost:3100';
   const listener = spawn('stripe', ['listen', '--events', 'checkout.session.completed',
     '--forward-to', target + '/webhook'], {
     env: { ...process.env, STRIPE_API_KEY: stripeKey },
@@ -32,7 +34,7 @@ export async function verifyStripePayment({ stripeKey, supabaseUrl, publishableK
     }
     assert.ok(signingSecret, 'Il listener Stripe per i webhook sandbox non è disponibile');
     server = createSandboxServer({ supabaseUrl, publishableKey, serviceKey, stripeKey,
-      webhookSecret: signingSecret, returnOrigin: 'https://example.com' });
+      webhookSecret: signingSecret, returnOrigin });
     server.listen(3101, '127.0.0.1');
     await once(server, 'listening');
     const { data: { session } } = await buyer.auth.getSession();
@@ -43,7 +45,6 @@ export async function verifyStripePayment({ stripeKey, supabaseUrl, publishableK
     assert.equal(response.status, 200);
     const checkout = await response.json();
     assert.ok(checkout.id.startsWith('cs_test_') && new URL(checkout.url).origin === 'https://checkout.stripe.com');
-    const manual = process.env.MARKET_STRIPE_MANUAL === 'true';
     const expectedTotal = manual ? 175 : 1120;
     assert.equal(checkout.quote.totalCents, expectedTotal);
     if (manual) {
@@ -52,6 +53,7 @@ export async function verifyStripePayment({ stripeKey, supabaseUrl, publishableK
       let stage = 'apertura della pagina';
       browser = await chromium.launch();
       const page = await browser.newPage({ locale: 'en-US' });
+      await page.route(returnOrigin + '/?payment=return', route => route.fulfill({ body: 'Ritorno Stripe sandbox' }));
       try {
         const loaded = await page.goto(checkout.url, { waitUntil: 'domcontentloaded' });
         assert.ok(loaded?.ok(), 'La pagina Checkout non è disponibile');
@@ -73,6 +75,8 @@ export async function verifyStripePayment({ stripeKey, supabaseUrl, publishableK
         if (await postal.isVisible()) await postal.fill('10001');
         stage = 'invio del pagamento di prova';
         await page.getByRole('button', { name: /^(pay|paga)( |$)/i }).click({ timeout: 12000 });
+        stage = 'ritorno dopo il pagamento';
+        await page.waitForURL(returnOrigin + '/?payment=return', { timeout: 30000 });
       } catch {
         const status = await page.evaluate(() => ({
           fields: ['cardNumber','cardExpiry','cardCvc','email'].filter(id => document.getElementById(id)),
