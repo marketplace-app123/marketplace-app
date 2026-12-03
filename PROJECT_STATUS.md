@@ -57,7 +57,7 @@
 
 - La riconciliazione Stripe riconosce eventi distinti per lo stesso pagamento o rimborso già registrato. Il replay non riapre un ordine rimborsato. I test rifiutano eventi con importo o riferimento di pagamento non coerenti.
 
-- Le segnalazioni di annunci e utenti entrano in una coda amministrativa con MFA. Il moderatore registra la presa in carico e l’esito motivato, con audit. L’autore consulta le proprie segnalazioni dal profilo. Le azioni sul contenuto e sull’account restano separate dalla registrazione della decisione.
+- Le segnalazioni di annunci e utenti entrano in una coda amministrativa con MFA. Il moderatore registra la presa in carico e l’esito motivato, con audit. L’autore consulta le proprie segnalazioni dal profilo. Per le segnalazioni di annunci attivi il moderatore può oscurare il contenuto e chiudere la segnalazione nella stessa operazione. Gli annunci vincolati a un ordine di prova in corso richiedono prima la gestione dell’ordine. Le azioni sugli account restano separate.
 
 ## Risultati di collaudo
 

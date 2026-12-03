@@ -380,6 +380,24 @@ test('migrations enforce ownership, moderation, chat visibility, blocking and pr
     assert.deepEqual((await pg.query('select outcome,outcome_reason from public.sandbox_buyer_disputes order by outcome')).rows,
       [{ outcome:'dismissed',outcome_reason:explanation },{ outcome:'refunded',outcome_reason:explanation }]);
 
+    const unsafeListing = '00000000-0000-0000-0000-000000000081';
+    await pg.exec('reset role');
+    await pg.query(`insert into public.listings(id,seller_id,title,description,price_cents,category,city,status)
+      values ($1,$2,'Prova moderazione','Descrizione',1000,'Casa','Roma','active')`,[unsafeListing,seller]);
+    await actAs(buyer);
+    const flagged = (await pg.query("insert into public.reports(listing_id,reason) values ($1,'Motivo da verificare') returning id",[unsafeListing])).rows[0].id;
+    const delist = 'select public.remove_reported_listing($1,$2)';
+    await assert.rejects(pg.query(delist,[flagged,explanation]), /riservato/);
+    await actAs(outsider);
+    await assert.rejects(pg.query(delist,[flagged,explanation]), /segnalazione/i);
+    await pg.query(reviewReport,[flagged,'reviewing',null]);
+    await pg.query(delist,[flagged,explanation]);
+    await actAs(buyer);
+    assert.deepEqual((await pg.query('select id from public.listings where id=$1',[unsafeListing])).rows,[]);
+    assert.deepEqual((await pg.query('select review_state from public.reports where id=$1',[flagged])).rows,
+      [{ review_state:'action_taken' }]);
+    await actAs(seller);
+    assert.deepEqual((await pg.query('select status from public.listings where id=$1',[unsafeListing])).rows,[{ status:'rejected' }]);
   } finally {
     await pg.close();
   }

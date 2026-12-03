@@ -91,6 +91,11 @@ function ReportReview({ item, Button, Field, styles: s, run, busy, onUpdate }) {
       onPress={() => run(() => review('reviewing'))} /> : <>
       <Field label="Motivazione visibile a chi ha segnalato" value={reason} onChangeText={setReason}
         maxLength={1000} multiline editable={!busy} />
+      {item.listing_id && <Button quiet label="Oscura annuncio e chiudi segnalazione"
+        disabled={busy || reason.trim().length < 10} onPress={() => run(async () => {
+          await result(db.rpc('remove_reported_listing', { report_uuid: item.id, explanation: reason }));
+          await onUpdate();
+        })} />}
       <Button quiet label="Registra intervento già eseguito" disabled={busy || reason.trim().length < 10}
         onPress={() => run(() => review('action_taken'))} />
       <Button quiet label="Archivia senza intervento" disabled={busy || reason.trim().length < 10}
