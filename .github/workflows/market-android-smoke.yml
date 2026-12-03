@@ -42,7 +42,12 @@ jobs:
           "$tools/sdkmanager" platform-tools emulator "$image"
           export PATH="$ANDROID_HOME/platform-tools:$PATH"
           command -v adb
-          printf 'no\n' | "$tools/avdmanager" create avd --name evf_ci --package "$image"
+          export ANDROID_AVD_HOME="$RUNNER_TEMP/market-avd"
+          mkdir -p "$ANDROID_AVD_HOME"
+          printf 'no\n' | "$tools/avdmanager" create avd --force --name evf_ci --package "$image" --path "$ANDROID_AVD_HOME/evf_ci.avd"
+          test -f "$ANDROID_AVD_HOME/evf_ci.ini"
+          "$ANDROID_HOME/emulator/emulator" -list-avds
+          adb start-server
           "$ANDROID_HOME/emulator/emulator" -avd evf_ci -no-window -no-audio -no-snapshot \
             -no-boot-anim -gpu swiftshader_indirect > "$RUNNER_TEMP/market-emulator.log" 2>&1 &
           timeout 120 adb wait-for-device

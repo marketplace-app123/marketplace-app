@@ -5,11 +5,6 @@
     "version": "1.0.0",
     "orientation": "portrait",
     "icon": "./assets/market-brand.png",
-    "splash": {
-      "image": "./assets/market-brand.png",
-      "resizeMode": "contain",
-      "backgroundColor": "#091e46"
-    },
     "updates": {
       "enabled": false
     },
@@ -37,6 +32,15 @@
           "photosPermission": "Consenti a Eventi e Fiere Market di caricare le foto dei tuoi annunci.",
           "cameraPermission": false,
           "microphonePermission": false
+        }
+      ],
+      [
+        "expo-splash-screen",
+        {
+          "image": "./assets/market-brand.png",
+          "imageWidth": 160,
+          "resizeMode": "contain",
+          "backgroundColor": "#091e46"
         }
       ]
     ]
