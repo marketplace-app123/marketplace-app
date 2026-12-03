@@ -52,6 +52,10 @@ jobs:
           node-version: '24'
           cache: npm
       - run: npm ci
+      - name: Select Xcode with Swift 6.2
+        run: |
+          test -d /Applications/Xcode_26.2.app/Contents/Developer
+          echo "DEVELOPER_DIR=/Applications/Xcode_26.2.app/Contents/Developer" >> "$GITHUB_ENV"
       - run: npx expo prebuild --platform ios --no-install
       - name: Install native dependencies
         working-directory: ios
@@ -66,9 +70,32 @@ jobs:
           ditto -c -k --keepParent \
             "$RUNNER_TEMP/market-ios/Build/Products/Release-iphonesimulator/$project.app" \
             "$RUNNER_TEMP/market-ios-simulator.zip"
+      - name: Launch on iPhone and iPad simulators
+        shell: bash
+        run: |
+          set -euo pipefail
+          app="$RUNNER_TEMP/market-ios/Build/Products/Release-iphonesimulator/EventieFiereMarketBeta.app"
+          mkdir -p "$RUNNER_TEMP/market-ios-screens"
+          for model in iPhone iPad; do
+            device="$(xcrun simctl list devices available -j | MODEL="$model" node -e '
+              const { devices } = JSON.parse(require("node:fs").readFileSync(0,"utf8"));
+              const runtime = devices["com.apple.CoreSimulator.SimRuntime.iOS-26-2"] || [];
+              const device = runtime.find(item => item.name.startsWith(process.env.MODEL));
+              if (!device) process.exit(1);
+              console.log(device.udid);
+            ')"
+            xcrun simctl boot "$device"
+            xcrun simctl bootstatus "$device" -b
+            xcrun simctl install "$device" "$app"
+            xcrun simctl launch "$device" com.eventiefiere.market.beta
+            xcrun simctl io "$device" screenshot "$RUNNER_TEMP/market-ios-screens/$model.png"
+            xcrun simctl shutdown "$device"
+          done
       - uses: actions/upload-artifact@v4
         with:
           name: marketplace-ios-simulator
-          path: ${{ runner.temp }}/market-ios-simulator.zip
+          path: |
+            ${{ runner.temp }}/market-ios-simulator.zip
+            ${{ runner.temp }}/market-ios-screens/
           if-no-files-found: error
           retention-days: 5

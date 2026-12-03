@@ -25,18 +25,18 @@
 ## Risultati di collaudo
 
 - Test offline: PostgreSQL integrato per migrazioni/RLS, MFA, finestre commerciali, moderazione, chat, offerte, coda social e ordini; test Node per centesimi, idempotenza e firme.
-- CI con Supabase completo: superata verifica di accesso, Storage privato, pubblicazione dopo moderazione, preferiti, chat e offerte. Superato anche il percorso Checkout HTTP completo con provider simulato, inclusi rifiuto della firma errata e replay idempotente.
+- CI con Supabase completo: superata la verifica di conferma email, recupero password, MFA TOTP, Storage privato, pubblicazione dopo moderazione, preferiti, chat e offerte. Superato anche il percorso Checkout HTTP completo con provider simulato, inclusi rifiuto della firma errata e replay idempotente.
 - Chromium: navigazione e avvio offline PWA verificati a 390 e 1280 pixel.
 - FFmpeg: video verticale H.264 1080 × 1920 verificato. Generazione QR 720 × 720 e locandina verificata con un URL di prova.
 - Audit npm produzione: zero vulnerabilità segnalate al controllo. Aggiornamento mirato di minimatch nella catena Expo/Fingerprint e verifica della generazione del fingerprint.
 - Docker locale: spazio esaurito durante l'estrazione delle immagini Supabase. Il collaudo con stack completo è stato svolto sul runner GitHub, senza usare il database in produzione.
-- I workflow nativi eseguono compilazione APK di prova e app iOS per simulatore. Verificare esito e artefatti nelle Actions. Il simulatore iOS non costituisce una build firmata per iPhone o iPad.
+- I workflow nativi eseguono compilazione APK di prova e app iOS per simulatore. Verificare esito e artefatti nelle Actions. La build per simulatore iOS è distinta dalla distribuzione su iPhone e iPad. Il token Expo esistente è stato verificato in un workflow di sola lettura.
 
 ## Piano tecnico residuo
 
 1. **Staging e autenticazione.** Configurare il progetto remoto isolato, email e redirect. Provare recupero password, TOTP e caricamento da dispositivi reali. Completare telefono, antifrode, moderazione immagini, revisione segnalazioni, sospensioni, backup/ripristino, monitoraggio, richieste privacy e cancellazione account.
 2. **Commercio.** Collaudare con account Stripe di test e confrontare condizioni con Mangopay. Completare identità/payout venditore, rimborsi parziali, scadenze, chargeback, controversie, recensioni legate agli ordini e riconciliazione. Stabilire regole contrattuali prima di qualsiasi pagamento in produzione.
-3. **Spedizioni.** Confrontare preventivi e API di Sendcloud, ShippyPro e Packlink PRO. Collegare tariffe, locker, etichette, tracking, danni e resi in un ambiente di prova. Confermare i corrieri disponibili con contratti e tratte reali.
+3. **Spedizioni.** Confrontare preventivi e API di Sendcloud, ShippyPro e Packlink PRO. L'adattatore Sendcloud per preventivi, punti di ritiro e tracking è testato con un provider simulato. Collegare un account di prova e completare etichette, danni, resi e flusso ordine. Confermare i corrieri disponibili con contratti e tratte reali.
 4. **Crescita e qualità annunci.** Distanza/geolocalizzazione, sottocategorie, offerte lampo, push, IA per redazione facoltativa, rilevamento duplicati e sospetti, limiti di costo. Integrare calendario/locandine tramite feed e mantenere il sito come riferimento delle prenotazioni.
 5. **Servizi digitali e social.** Applicare quote di lancio ed espositori al consumo, avviare acquisti opzionali con regole degli store, gestire abbonamenti. Collegare scenari Make separati, API ufficiali, piano editoriale e misurazione reale di visite, ricavi e conversioni.
 6. **Beta e lancio.** Configurare credenziali EAS, Play Console e App Store Connect. Collaudo su Android, iPhone e iPad, screenshot store, pagina d'installazione stabile, QR definitivo, materiali e coinvolgimento degli espositori. Confermare con professionisti GDPR, DSA, DAC7, sicurezza prodotti, recesso, fiscalità e condizioni del marketplace.
