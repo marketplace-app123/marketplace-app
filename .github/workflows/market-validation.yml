@@ -133,7 +133,12 @@ jobs:
             cross join lateral aclexplode(coalesce(relacl, acldefault(case when relkind = 'S' then 's' else 'r' end::\"char\", relowner)))
             where relnamespace = 'public'::regnamespace and relkind in ('r', 'v', 'S')
             order by 1, 2, 3, 4, 5, 6"
-          compare_query "select tablename, policyname, roles, cmd, qual, with_check from pg_policies where schemaname = 'public' order by tablename, policyname"
+          compare_query "select tablename, policyname, permissive, roles, cmd, qual is not null, with_check is not null
+            from pg_policies where schemaname = 'public' order by tablename, policyname"
+          compare_query "set role anon; select id from public.listings order by id"
+          compare_query "set role authenticated;
+            select set_config('request.jwt.claim.sub', '00000000-0000-0000-0000-000000000001', false);
+            select id from public.sandbox_orders order by id"
           echo "Permessi delle tabelle e policy del marketplace verificati"
       - name: Stop isolated Supabase
         if: always() && env.MARKET_LOCAL_PROJECT_DIR != ''
