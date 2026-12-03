@@ -114,7 +114,7 @@ console.log('Supabase locale: accesso, Storage privato, moderazione, preferiti, 
 await data(operator.from('commercial_settings').update({ sandbox_orders_enabled:true }).eq('singleton',true));
 const stripeKey = process.env.MARKET_STRIPE_TEST_KEY;
 if (stripeKey) {
-  assert.match(stripeKey, /^sk_test_[a-z0-9]+$/i, 'È richiesta una chiave Stripe di test');
+  assert.ok(/^sk_test_[a-z0-9]+$/i.test(stripeKey), 'È richiesta una chiave Stripe di test');
   const signingSecret = 'whsec_' + randomUUID();
   const liveSandbox = createSandboxServer({
     supabaseUrl:url.href, publishableKey:env.ANON_KEY || env.PUBLISHABLE_KEY,
