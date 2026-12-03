@@ -196,6 +196,16 @@ function Marketplace() {
     return () => { active = false; };
   }, [user]);
 
+  const [restriction, setRestriction] = useState(null);
+  useEffect(() => {
+    if (!user || tab !== 'Profilo') return;
+    let active = true;
+    result(db.from('market_account_restrictions').select('reason').eq('user_id', user).maybeSingle())
+      .then(data => { if (active) setRestriction(data ? { user, reason: data.reason } : null); })
+      .catch(() => { if (active) setRestriction(null); });
+    return () => { active = false; setRestriction(null); };
+  }, [user, tab]);
+
   async function catalogPage(f, offset) {
     let query = db.from('listings').select('*').eq('status', 'active')
       .order('created_at', { ascending: false }).order('id').range(offset, offset + 24);
@@ -568,6 +578,11 @@ function Marketplace() {
               await result(db.auth.signOut()); setMode('login'); setDetail(null);
             })} />
           </View>
+          {restriction && restriction.user === user && <View style={s.card}>
+            <Text style={s.heading}>Account limitato</Text>
+            <Text selectable>{restriction.reason}</Text>
+            <Text>Puoi consultare lo storico e gestire le richieste privacy. Nuovi annunci, messaggi, offerte e ordini sono sospesi.</Text>
+          </View>}
           {profile && <>
             <PrivacyRequests key={user} user={user} Button={Button} styles={s} run={run}
               busy={busy} setNotice={setNotice} />
