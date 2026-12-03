@@ -1,0 +1,31 @@
+name: Eventi e Fiere Market Expo access
+on:
+  workflow_dispatch:
+  push:
+    branches: [eventiefiere-market-v3]
+    paths: [.github/workflows/market-expo-access.yml]
+permissions:
+  contents: read
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    timeout-minutes: 8
+    steps:
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+      - name: Verify the configured Expo access without starting a build
+        env:
+          EXPO_TOKEN: ${{ secrets.EAS_ACCESS_TOKEN }}
+          CI: '1'
+          EXPO_NO_TELEMETRY: '1'
+        run: |
+          if [ -z "$EXPO_TOKEN" ]; then
+            echo "::warning::The configured EAS_ACCESS_TOKEN is unavailable to this workflow."
+            exit 0
+          fi
+          if ! npx --yes eas-cli@27.11.0 whoami > /dev/null 2>&1; then
+            echo "::error::Expo authentication could not be verified using EAS_ACCESS_TOKEN."
+            exit 1
+          fi
+          echo "Expo authentication verified. No build was started."

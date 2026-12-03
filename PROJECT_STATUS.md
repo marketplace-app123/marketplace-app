@@ -25,10 +25,10 @@
 ## Risultati di collaudo
 
 - Test offline: PostgreSQL integrato per migrazioni/RLS, MFA, finestre commerciali, moderazione, chat, offerte, coda social e ordini; test Node per centesimi, idempotenza e firme.
-- CI con Supabase completo: superata verifica di accesso, Storage privato, pubblicazione dopo moderazione, preferiti, chat e offerte. I test ora includono il percorso Checkout HTTP con provider simulato.
+- CI con Supabase completo: superata verifica di accesso, Storage privato, pubblicazione dopo moderazione, preferiti, chat e offerte. Superato anche il percorso Checkout HTTP completo con provider simulato, inclusi rifiuto della firma errata e replay idempotente.
 - Chromium: navigazione e avvio offline PWA verificati a 390 e 1280 pixel.
 - FFmpeg: video verticale H.264 1080 × 1920 verificato. Generazione QR 720 × 720 e locandina verificata con un URL di prova.
-- Audit npm produzione: tre voci moderate, ricondotte alla catena Expo/fingerprint/minimatch, senza voci elevate o critiche. Al controllo il ramo della dipendenza incluso in Expo non offriva la versione corretta proposta.
+- Audit npm produzione: zero vulnerabilità segnalate al controllo. Aggiornamento mirato di minimatch nella catena Expo/Fingerprint e verifica della generazione del fingerprint.
 - Docker locale: spazio esaurito durante l'estrazione delle immagini Supabase. Il collaudo con stack completo è stato svolto sul runner GitHub, senza usare il database in produzione.
 - I workflow nativi eseguono compilazione APK di prova e app iOS per simulatore. Verificare esito e artefatti nelle Actions. Il simulatore iOS non costituisce una build firmata per iPhone o iPad.
 

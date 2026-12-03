@@ -39,7 +39,7 @@ function Field({ label, ...props }) {
 
 function Choices({ values, value, onChange }) {
   return <View style={s.row}>{Object.entries(values).map(([id, label]) =>
-    <Pressable accessibilityRole="button" accessibilityState={{ selected: value === id }}
+    <Pressable accessibilityRole="button" aria-pressed={value === id} accessibilityState={{ selected: value === id }}
       key={id} onPress={() => onChange(id)} style={[s.chip, value === id && s.chipSelected]}>
       <Text style={value === id ? s.buttonText : s.quietText}>{label}</Text>
     </Pressable>)}</View>;
@@ -570,8 +570,8 @@ function Marketplace() {
       </>}
       {busy && <Text accessibilityLiveRegion="polite" style={s.meta}>Operazione in corso…</Text>}
     </ScrollView>
-    <View style={s.nav}>{tabs.map(name => <Pressable key={name} accessibilityRole="tab"
-      accessibilityState={{ selected: tab === name }} onPress={() => go(name)} style={[s.navTab, name === 'Vendi' && s.sell]}>
+    <View accessibilityRole="tablist" style={s.nav}>{tabs.map(name => <Pressable key={name} accessibilityRole="tab"
+      aria-selected={tab === name} accessibilityState={{ selected: tab === name }} onPress={() => go(name)} style={[s.navTab, name === 'Vendi' && s.sell]}>
       <Text style={name === 'Vendi' ? s.buttonText : tab === name ? s.selected : s.quietText}>{name}</Text>
     </Pressable>)}</View>
   </SafeAreaView>;
