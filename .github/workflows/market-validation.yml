@@ -122,13 +122,17 @@ jobs:
             local expected actual
             expected="$(docker exec "$db_container" psql -U postgres -d postgres -v ON_ERROR_STOP=1 -Atc "$query")"
             actual="$(docker exec "$db_container" psql -U postgres -d "$restored_db" -v ON_ERROR_STOP=1 -Atc "$query")"
-            test "$actual" = "$expected"
+            diff -u <(printf '%s\n' "$expected") <(printf '%s\n' "$actual")
           }
           for table in public.listings public.sandbox_orders auth.users storage.objects; do
             compare_query "select count(*) from $table"
             printf '%s: conteggio ripristinato verificato\n' "$table"
           done
-          compare_query "select relname, relrowsecurity, relacl from pg_class where relnamespace = 'public'::regnamespace and relkind in ('r', 'v', 'S') order by relname"
+          compare_query "select relname, relrowsecurity, pg_get_userbyid(grantee), pg_get_userbyid(grantor), privilege_type, is_grantable
+            from pg_class
+            cross join lateral aclexplode(coalesce(relacl, acldefault(case when relkind = 'S' then 's' else 'r' end::\"char\", relowner)))
+            where relnamespace = 'public'::regnamespace and relkind in ('r', 'v', 'S')
+            order by 1, 2, 3, 4, 5, 6"
           compare_query "select tablename, policyname, roles, cmd, qual, with_check from pg_policies where schemaname = 'public' order by tablename, policyname"
           echo "Permessi delle tabelle e policy del marketplace verificati"
       - name: Stop isolated Supabase
