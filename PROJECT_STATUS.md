@@ -28,9 +28,11 @@
 - CI con Supabase completo: superata la verifica di conferma email, recupero password, MFA TOTP, Storage privato, pubblicazione dopo moderazione, preferiti, chat e offerte. Superato anche il percorso Checkout HTTP completo con provider simulato, inclusi rifiuto della firma errata e replay idempotente.
 - Chromium: navigazione e avvio offline PWA verificati a 390 e 1280 pixel.
 - FFmpeg: video verticale H.264 1080 × 1920 verificato. Generazione QR 720 × 720 e locandina verificata con un URL di prova.
-- Audit npm produzione: zero vulnerabilità segnalate al controllo. Aggiornamento mirato di minimatch nella catena Expo/Fingerprint e verifica della generazione del fingerprint.
+- Audit npm produzione: zero vulnerabilità segnalate al controllo. Aggiornamento mirato di minimatch nella catena Expo/Fingerprint e verifica della generazione del fingerprint. Expo Doctor: 20 controlli superati, dopo la migrazione allo splash plugin e la pulizia delle dipendenze.
 - Docker locale: spazio esaurito durante l'estrazione delle immagini Supabase. Il collaudo con stack completo è stato svolto sul runner GitHub, senza usare il database in produzione.
-- I workflow nativi eseguono compilazione APK di prova e app iOS per simulatore. Verificare esito e artefatti nelle Actions. La build per simulatore iOS è distinta dalla distribuzione su iPhone e iPad. Il token Expo esistente è stato verificato in un workflow di sola lettura.
+- APK Android di prova compilato e firma Android Debug verificata. L'artefatto prodotto dal commit `939718b4` contiene la stessa interfaccia dell'export PWA corrente. [Build Android su GitHub Actions](https://github.com/marketplace-app123/marketplace-app/actions/runs/47073001555).
+- Il primo job iOS ha incontrato Swift 6.1 con una dipendenza che richiede Swift 6.2. Il workflow è stato aggiornato a Xcode 26.2, con verifiche di avvio su simulatori iPhone e iPad. La prova in simulatore è distinta dalla distribuzione su dispositivi fisici. [Workflow nativi](https://github.com/marketplace-app123/marketplace-app/actions/workflows/market-native-beta.yml).
+- Il token Expo esistente è stato verificato in un workflow di sola lettura. L'autenticazione del connettore OpenAI Platform ha impedito la creazione della chiave. Nessun segreto è stato scritto. [Verifica Expo](https://github.com/marketplace-app123/marketplace-app/actions/runs/47073001658).
 
 ## Piano tecnico residuo
 
