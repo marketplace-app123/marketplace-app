@@ -8,6 +8,8 @@ import * as ExpoLinking from 'expo-linking';
 import * as ImagePicker from 'expo-image-picker';
 import AdminPanel from './src/AdminPanel';
 import Offers from './src/Offers';
+import SandboxPackageEditor from './src/SandboxPackageEditor';
+import { sandboxShippingAvailable } from './src/SandboxShipping';
 import SandboxOrders from './src/SandboxOrders';
 import SandboxCheckout, { sandboxCheckoutAvailable } from './src/SandboxCheckout';
 import { db, result } from './src/supabase';
@@ -573,6 +575,10 @@ function Marketplace() {
             <Button quiet label="Aggiorna i tuoi annunci" disabled={busy} onPress={() => run(loadOwn)} />
             {own.map(item => <View style={s.card} key={item.id}>
               <Text style={s.heading}>{item.title}</Text><Text>{states[item.status]}</Text>
+              {sandboxShippingAvailable && ['sale', 'lot'].includes(item.kind) &&
+                ['pending', 'active', 'rejected'].includes(item.status) &&
+                <SandboxPackageEditor listingId={item.id} Button={Button} Field={Field} styles={s} run={run} busy={busy} />}
+
               {['pending', 'active', 'rejected'].includes(item.status) && <View style={s.row}>
                 <Button quiet label="Modifica" disabled={busy} onPress={() => run(() => edit(item))} />
                 {item.status === 'active' && <Button quiet label="Segna venduto" disabled={busy} onPress={() => run(async () => {

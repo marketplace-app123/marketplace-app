@@ -45,6 +45,8 @@
 
 - Per gli ordini sandbox pagati con spedizione, il venditore può registrare un codice di tracciamento di prova. L’acquirente lo vede nel proprio ordine. La migrazione 020 verifica il ruolo del venditore, lo stato dell’ordine e il formato del codice. Il tracking automatico del corriere resta da integrare.
 
+- La build di prova consente al venditore di salvare CAP di partenza, peso e dimensioni del pacco dal proprio annuncio. La migrazione 021 convalida i dati e riserva lettura e modifica al venditore, oltre alla lettura di servizio. Resta da usare questi dati come fonte del preventivo al checkout.
+
 ## Risultati di collaudo
 
 - Test offline: PostgreSQL integrato per migrazioni/RLS, MFA, finestre commerciali, moderazione, chat, offerte, coda social e ordini; test Node per centesimi, idempotenza e firme.

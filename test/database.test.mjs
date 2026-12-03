@@ -176,6 +176,17 @@ test('migrations enforce ownership, moderation, chat visibility, blocking and pr
     await assert.rejects(pg.query(reserve, [listing,requestId]), /disabilitati/);
     await pg.exec('reset role; update public.commercial_settings set sandbox_orders_enabled=true');
     await actAs(buyer);
+    const savePackage = "select public.save_sandbox_listing_package($1,'27050',500,20,10,5)";
+    await assert.rejects(pg.query(savePackage,[listing]), /non disponibile/);
+    await actAs(seller);
+    await assert.rejects(pg.query("select public.save_sandbox_listing_package($1,'27050',0,20,10,5)",[listing]), /non validi/);
+    await pg.query(savePackage,[listing]);
+    const packageRow = (await pg.query('select * from public.sandbox_listing_packages')).rows[0];
+    assert.equal(packageRow.weight_grams,500);
+    await pg.query(savePackage,[listing]);
+    assert.equal((await pg.query('select revision from public.sandbox_listing_packages')).rows[0].revision,packageRow.revision);
+    await actAs(buyer);
+    assert.deepEqual((await pg.query('select * from public.sandbox_listing_packages')).rows,[]);
     const shipListing = '00000000-0000-0000-0000-000000000075';
     const shipRequest = '00000000-0000-0000-0000-000000000076';
     const shipQuote = '00000000-0000-0000-0000-000000000077';
