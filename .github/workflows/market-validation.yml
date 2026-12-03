@@ -93,6 +93,29 @@ jobs:
           MARKET_STRIPE_REFUND_CHECK: ${{ github.event_name == 'push' && contains(github.event.head_commit.message, '[stripe-refund]') }}
           MARKET_STRIPE_MANUAL: ${{ github.event_name == 'push' && contains(github.event.head_commit.message, '[stripe-manual]') }}
           MARKET_STRIPE_TEST_KEY: ${{ github.event_name == 'push' && github.ref == 'refs/heads/eventiefiere-market-v3' && secrets.MARKET_STRIPE_TEST_KEY || '' }}
+      - name: Verify database backup and restore on the isolated stack
+        if: github.event_name == 'push' && contains(github.event.head_commit.message, '[backup-restore]')
+        shell: bash
+        run: |
+          set -euo pipefail
+          db_container="supabase_db_$(basename "$MARKET_LOCAL_PROJECT_DIR")"
+          if ! docker inspect --format '{{.State.Running}}' "$db_container" | grep -Fxq true; then
+            exit 1
+          fi
+          backup="$(mktemp "$RUNNER_TEMP/market-db.XXXXXX")"
+          restored_db="market_restore_check_${GITHUB_RUN_ID}"
+          trap 'rm -f "$backup"' EXIT
+          docker exec "$db_container" pg_dump -U postgres -d postgres --format=custom > "$backup"
+          docker exec "$db_container" createdb -U postgres --template=template0 "$restored_db"
+          trap 'docker exec "$db_container" dropdb -U postgres "$restored_db"; rm -f "$backup"' EXIT
+          docker exec -i "$db_container" pg_restore -U postgres --exit-on-error -d "$restored_db" < "$backup"
+          for table in public.listings public.sandbox_orders auth.users storage.objects; do
+            query="select count(*) from $table"
+            expected="$(docker exec "$db_container" psql -U postgres -d postgres -Atc "$query")"
+            actual="$(docker exec "$db_container" psql -U postgres -d "$restored_db" -Atc "$query")"
+            test "$actual" = "$expected"
+            printf '%s: conteggio ripristinato verificato\n' "$table"
+          done
       - name: Stop isolated Supabase
         if: always() && env.MARKET_LOCAL_PROJECT_DIR != ''
         run: supabase --workdir "$MARKET_LOCAL_PROJECT_DIR" stop
