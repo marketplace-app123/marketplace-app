@@ -2,15 +2,6 @@
   "source": "https://www.eventiefiere.com/#eventi",
   "events": [
     {
-      "id": "2026-12-05-grande-mercatino-dellusato",
-      "name": "Grande Mercatino dell’Usato",
-      "days": [
-        "2026-12-05",
-        "2026-12-06"
-      ],
-      "hours": "09:00–18:30"
-    },
-    {
       "id": "2026-12-12-sbaracchiamo",
       "name": "Sbaracchiamo",
       "days": [
