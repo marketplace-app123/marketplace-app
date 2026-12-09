@@ -14,7 +14,7 @@ test('migrations enforce ownership, moderation, chat visibility, blocking and pr
     await pg.exec(`
       create role anon; create role authenticated; create role service_role;
       create schema auth; create schema storage;
-      create table auth.users(id uuid primary key);
+      create table auth.users(id uuid primary key,email_confirmed_at timestamptz default now());
       create function auth.uid() returns uuid language sql stable as $$
         select nullif(current_setting('request.jwt.claim.sub',true),'')::uuid
       $$;
@@ -38,7 +38,7 @@ test('migrations enforce ownership, moderation, chat visibility, blocking and pr
       await pg.exec(await readFile(new URL('../backend/' + path, import.meta.url), 'utf8'));
     }
     await pg.exec(`
-      insert into auth.users values ('${buyer}'),('${seller}'),('${outsider}');
+      insert into auth.users(id) values ('${buyer}'),('${seller}'),('${outsider}');
       insert into public.profiles(id,display_name) values ('${buyer}','Acquirente'),('${seller}','Venditore'),('${outsider}','Terzo');
       insert into public.listings(id,seller_id,title,description,price_cents,category,city,status)
         values ('${listing}','${seller}','Un vaso','Descrizione',1000,'Casa','Roma','active');
@@ -46,6 +46,18 @@ test('migrations enforce ownership, moderation, chat visibility, blocking and pr
     async function actAs(id) {
       await pg.exec("reset role; set role authenticated; select set_config('request.jwt.claim.sub','" + id + "',false)");
     }
+    await actAs(seller);
+    const automatic = (await pg.query("insert into public.listings(seller_id,title,description,price_cents,category,city) values ($1,'Tavolo','Solo tavolo',69000,'Casa','Codevilla') returning id",[seller])).rows[0].id;
+    const submit = 'select public.submit_market_listing($1) as status';
+    assert.equal((await pg.query(submit,[automatic])).rows[0].status,'pending');
+    await pg.query("insert into storage.objects(bucket_id,name) values ('listing-photos',$1)",[automatic + '/1']);
+    await actAs(outsider);
+    await assert.rejects(pg.query(submit,[automatic]), /non disponibile/);
+    await assert.rejects(pg.query('select public.auto_approve_market_listing($1,$2)',[automatic,seller]), /permission denied/);
+    await actAs(seller);
+    assert.equal((await pg.query(submit,[automatic])).rows[0].status,'active');
+    assert.equal((await pg.query(submit,[automatic])).rows[0].status,'active');
+    await pg.query("select public.close_listing($1,'withdrawn')",[automatic]);
     await actAs(buyer);
     const reportId = (await pg.query("insert into public.reports(listing_id,reason) values ($1,'Motivo da verificare') returning id",[listing])).rows[0].id;
     const reviewReport = 'select public.review_market_report($1,$2,$3)';

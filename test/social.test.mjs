@@ -70,6 +70,26 @@ test('Make remains opt-in and accepts only active, consenting listings with appr
   assert.equal(calls,1);
 });
 
+test('video channels send an authenticated storage URL and explicit test mode', async () => {
+  const job = { ...context.job,channel:'tiktok' };
+  const videoUrl = context.imageOrigin + '/storage/v1/object/sign/listing-promo-videos/' + job.id + '.mp4?token=fixture';
+  let requests = 0;
+  const webhook = makeWebhook({ url:'https://hook.eu1.make.com/testhook',apiKey:'fixture',enabled:true,
+    request:async (_url, { body }) => {
+      requests++;
+      const payload = JSON.parse(body);
+      assert.equal(payload.video_url,videoUrl);
+      assert.equal(payload.test_mode,true);
+      assert.equal(payload.channel,'tiktok');
+      return new Response('Accepted');
+    },
+  });
+  await assert.rejects(webhook.submit({ ...context,job }),/Invalid URL/);
+  await assert.rejects(webhook.submit({ ...context,job,videoUrl:videoUrl.replace('storage.example.test','unrelated.test') }),/non autorizzato/);
+  await webhook.submit({ ...context,job,videoUrl });
+  assert.equal(requests,1);
+});
+
 test('editorial selection skips repeat, expired, expensive and unconsented items and alternates sellers', () => {
   const direct = (id, seller, extra = {}) => ({ ...listing,id,seller_id:seller,kind:'sale',socialConsent:true,...extra });
   const now = Date.parse('2026-03-01T10:00:00Z');

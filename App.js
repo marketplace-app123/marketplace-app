@@ -407,13 +407,14 @@ function Marketplace() {
     } else {
       await result(db.from('listing_social_consents').delete().eq('listing_id', id));
     }
+    const status = await result(db.rpc('submit_market_listing', { listing_uuid: id }));
     setForm(emptyListing);
     setEditing(null);
     setPickedPhotos([]);
     setSocialConsent(false);
     setPickedFairDays([]);
     setFairPickup(false);
-    setNotice('Annuncio salvato e inviato in moderazione.');
+    setNotice(status === 'active' ? 'Annuncio pubblicato.' : 'Annuncio salvato. I controlli automatici non ne consentono ancora la pubblicazione.');
   }
 
   async function edit(item) {
@@ -554,7 +555,7 @@ function Marketplace() {
             onPickup={setFairPickup} styles={s} Button={Button} busy={busy} />
           <Button quiet disabled={busy} label={socialConsent ? 'Consenso social concesso · revoca' : 'Consenti la promozione sui social'}
             onPress={() => setSocialConsent(!socialConsent)} />
-          <Button disabled={busy} label="Invia in moderazione"  onPress={() => run(saveListing)} />
+          <Button disabled={busy} label="Pubblica annuncio" onPress={() => run(saveListing)} />
           {editing && <Button quiet disabled={busy} label="Inizia un nuovo annuncio" onPress={() => {
             setEditing(null); setForm(emptyListing); setPickedPhotos([]); setSocialConsent(false);
             setPickedFairDays([]); setFairPickup(false);
