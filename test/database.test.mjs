@@ -57,7 +57,28 @@ test('migrations enforce ownership, moderation, chat visibility, blocking and pr
     await actAs(seller);
     assert.equal((await pg.query(submit,[automatic])).rows[0].status,'active');
     assert.equal((await pg.query(submit,[automatic])).rows[0].status,'active');
+    await pg.exec('reset role');
+    assert.deepEqual((await pg.query('select channel from public.social_queue where listing_id=$1',[automatic])).rows, []);
+    await actAs(seller);
+    const promoted = (await pg.query("insert into public.listings(seller_id,title,description,price_cents,category,city) values ($1,'Tavolo in vendita','Solo tavolo',69000,'Casa','Codevilla') returning id",[seller])).rows[0].id;
+    await pg.query("insert into storage.objects(bucket_id,name) values ('listing-photos',$1)",[promoted + '/1']);
+    await pg.query('insert into public.listing_social_consents(listing_id) values ($1)',[promoted]);
+    assert.equal((await pg.query(submit,[promoted])).rows[0].status,'active');
+    assert.equal((await pg.query(submit,[promoted])).rows[0].status,'active');
+    await pg.exec('reset role');
+    assert.deepEqual((await pg.query('select channel,state from public.social_queue where listing_id=$1 order by channel',[promoted])).rows, [
+      { channel:'facebook',state:'queued' },
+      { channel:'instagram',state:'queued' },
+    ]);
+    for (const channel of ['facebook','instagram']) {
+      const job = (await pg.query('select * from public.claim_social_job($1)',[channel])).rows[0];
+      assert.equal(job.listing_id,promoted);
+      await pg.query("select public.finish_social_submission($1,'submitted')",[job.id]);
+      assert.deepEqual((await pg.query('select * from public.claim_social_job($1)',[channel])).rows,[]);
+    }
+    await actAs(seller);
     await pg.query("select public.close_listing($1,'withdrawn')",[automatic]);
+    await pg.query("select public.close_listing($1,'withdrawn')",[promoted]);
     await actAs(buyer);
     const reportId = (await pg.query("insert into public.reports(listing_id,reason) values ($1,'Motivo da verificare') returning id",[listing])).rows[0].id;
     const reviewReport = 'select public.review_market_report($1,$2,$3)';
@@ -196,7 +217,7 @@ test('migrations enforce ownership, moderation, chat visibility, blocking and pr
     await pg.exec("reset role; set role service_role");
     assert.deepEqual((await pg.query("select * from public.claim_social_job('instagram')")).rows, []);
     await pg.exec("reset role");
-    assert.equal((await pg.query("select state from public.social_queue where channel='instagram'")).rows[0].state,'cancelled');
+    assert.equal((await pg.query("select state from public.social_queue where channel='instagram' and listing_id=$1",[listing])).rows[0].state,'cancelled');
     await actAs(seller);
     await pg.query('delete from public.user_blocks where blocked_id=$1', [buyer]);
     const requestId = '00000000-0000-0000-0000-000000000022';

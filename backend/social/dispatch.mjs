@@ -115,7 +115,14 @@ if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) 
   const db = createClient(imageOrigin,env.MARKET_SUPABASE_SERVICE_KEY,{
     auth:{ persistSession:false,autoRefreshToken:false,detectSessionInUrl:false },
   });
-  const result = await dispatchSocialJob({ db,webhook,channel,publicOrigin,imageOrigin });
-  console.log('Esito coda social: ' + result.state);
-  if (result.state === 'failed') process.exitCode = 1;
+  const limit = process.argv[3] === '--drain' ? 20 : 1;
+  for (let count = 0; count < limit; count += 1) {
+    const result = await dispatchSocialJob({ db,webhook,channel,publicOrigin,imageOrigin });
+    console.log('Esito coda social: ' + result.state);
+    if (result.state === 'empty') break;
+    if (result.state === 'failed') {
+      process.exitCode = 1;
+      break;
+    }
+  }
 }
