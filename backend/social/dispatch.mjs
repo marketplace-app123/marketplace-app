@@ -18,7 +18,7 @@ export async function dispatchSocialJob({ db, webhook, channel, publicOrigin, im
     const signed = paths.length ? await data(bucket.createSignedUrls(paths,900)) : [];
     const images = signed.filter(item => !item.error && item.signedUrl).map(item => item.signedUrl);
     const [listing, consent, fairs] = await Promise.all([
-      data(db.from('listings').select('id,status,title,description,price_cents,category,expires_at').eq('id',job.listing_id).maybeSingle()),
+      data(db.from('listings').select('id,status,title,description,price_cents,category').eq('id',job.listing_id).maybeSingle()),
       data(db.from('listing_social_consents').select('listing_id').eq('listing_id',job.listing_id).maybeSingle()),
       data(db.from('listing_fair_days').select('day,pickup,tucano_fair_days!inner(name,hours,current)')
         .eq('listing_id',job.listing_id).eq('tucano_fair_days.current',true)
