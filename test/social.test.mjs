@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { editorialSeries, makeWebhook, selectEditorial } from '../backend/social/make.mjs';
+import { dispatchSocialJob } from '../backend/social/dispatch.mjs';
 
 const listing = { id:'00000000-0000-0000-0000-000000000001', status:'active', title:'Vaso',
   description:'Descrizione', price_cents:900, category:'Casa' };
@@ -9,6 +10,46 @@ const context = { listing, consent:true,
   publicOrigin:'https://example.test', imageOrigin:'https://storage.example.test',
   images:['https://storage.example.test/listing/1'],
 };
+
+test('social dispatcher reads consent separately from fair dates', async () => {
+  const fairs = [{ day:'2027-01-09', pickup:true, tucano_fair_days:{ name:'Grande Mercatino', hours:'09:00–18:30' } }];
+  for (const consent of [null, { listing_id:listing.id }]) {
+    const records = { listings:listing, listing_social_consents:consent, listing_fair_days:fairs };
+    const finished = [];
+    const submitted = [];
+    const db = {
+      rpc(name, args) {
+        if (name === 'claim_social_job') return { data:[context.job] };
+        assert.equal(name,'finish_social_submission');
+        finished.push(args.next_state);
+        return { data:null };
+      },
+      from(table) {
+        return {
+          select() { return this; },
+          eq() { return this; },
+          gte() { return this; },
+          maybeSingle() { return { data:records[table] }; },
+          order() { return { data:records[table] }; },
+        };
+      },
+      storage:{ from:() => ({
+        list:() => ({ data:[{ id:'photo',name:'photo.jpg' }] }),
+        createSignedUrls:() => ({ data:[{ signedUrl:context.images[0] }] }),
+      }) },
+    };
+    const result = await dispatchSocialJob({
+      db, channel:context.job.channel, publicOrigin:context.publicOrigin, imageOrigin:context.imageOrigin,
+      webhook:{ submit:payload => submitted.push(payload) },
+    });
+    assert.equal(result.state,consent ? 'submitted' : 'cancelled');
+    assert.deepEqual(finished,[result.state]);
+    assert.equal(submitted.length,consent ? 1 : 0);
+    if (consent) assert.deepEqual(submitted[0].fairs,[{
+      name:'Grande Mercatino', day:'2027-01-09', hours:'09:00–18:30', pickup:true,
+    }]);
+  }
+});
 
 test('Make remains opt-in and accepts only active, consenting listings with approved media origins', async () => {
   let calls = 0;
