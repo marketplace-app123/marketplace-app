@@ -73,7 +73,10 @@ test('migrations enforce ownership, moderation, chat visibility, blocking and pr
     for (const channel of ['facebook','instagram']) {
       const job = (await pg.query('select * from public.claim_social_job($1)',[channel])).rows[0];
       assert.equal(job.listing_id,promoted);
-      await pg.query("select public.finish_social_submission($1,'submitted')",[job.id]);
+      await pg.query('select public.record_meta_publication($1,$2)',[job.id,'12345']);
+      assert.deepEqual((await pg.query('select state,external_reference from public.social_queue where id=$1',[job.id])).rows,
+        [{ state:'posted',external_reference:'12345' }]);
+      await assert.rejects(pg.query('select public.record_meta_publication($1,$2)',[job.id,'12345']), /non disponibile/);
       assert.deepEqual((await pg.query('select * from public.claim_social_job($1)',[channel])).rows,[]);
     }
     await actAs(seller);
