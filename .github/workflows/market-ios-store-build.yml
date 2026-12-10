@@ -52,4 +52,6 @@ jobs:
           NODE
           npx --yes eas-cli@28.2.0 project:init --account marketplace123 --non-interactive --force --no-icon
       - name: Queue a signed iOS build
-        run: npx --yes eas-cli@28.2.0 build --platform ios --profile production --non-interactive --no-wait --json
+        run: |
+          npx --yes eas-cli@28.2.0 build --platform ios --profile production --non-interactive --no-wait --json > build.json
+          node -e 'const [build] = require("./build.json"); if (Number(build.appBuildVersion) <= 1 || !build.appBuildVersion) throw new Error("This build number is already on TestFlight"); console.log(JSON.stringify({id:build.id, appBuildVersion:build.appBuildVersion, status:build.status}));'
