@@ -14,7 +14,7 @@ test('migrations enforce ownership, moderation, chat visibility, blocking and pr
     await pg.exec(`
       create role anon; create role authenticated; create role service_role;
       create schema auth; create schema storage;
-      create table auth.users(id uuid primary key);
+      create table auth.users(id uuid primary key,email_confirmed_at timestamptz default now());
       create function auth.uid() returns uuid language sql stable as $$
         select nullif(current_setting('request.jwt.claim.sub',true),'')::uuid
       $$;
@@ -38,14 +38,52 @@ test('migrations enforce ownership, moderation, chat visibility, blocking and pr
       await pg.exec(await readFile(new URL('../backend/' + path, import.meta.url), 'utf8'));
     }
     await pg.exec(`
-      insert into auth.users values ('${buyer}'),('${seller}'),('${outsider}');
+      insert into auth.users(id) values ('${buyer}'),('${seller}'),('${outsider}');
       insert into public.profiles(id,display_name) values ('${buyer}','Acquirente'),('${seller}','Venditore'),('${outsider}','Terzo');
       insert into public.listings(id,seller_id,title,description,price_cents,category,city,status)
         values ('${listing}','${seller}','Un vaso','Descrizione',1000,'Casa','Roma','active');
+      insert into public.listing_content_authorizations(listing_id,version) values ('${listing}','2026-12-10');
     `);
     async function actAs(id) {
       await pg.exec("reset role; set role authenticated; select set_config('request.jwt.claim.sub','" + id + "',false)");
     }
+    await actAs(seller);
+    const automatic = (await pg.query("insert into public.listings(seller_id,title,description,price_cents,category,city) values ($1,'Tavolo','Solo tavolo',69000,'Casa','Codevilla') returning id",[seller])).rows[0].id;
+    const submit = "select public.submit_market_listing($1, '2026-12-10') as status";
+    assert.equal((await pg.query('select public.submit_market_listing($1) as status',[automatic])).rows[0].status,'pending');
+    await pg.query("insert into storage.objects(bucket_id,name) values ('listing-photos',$1)",[automatic + '/1']);
+    await assert.rejects(pg.query('select public.submit_market_listing($1)',[automatic]), /Autorizzazione/);
+    await actAs(outsider);
+    await assert.rejects(pg.query(submit,[automatic]), /non disponibile/);
+    await assert.rejects(pg.query('select public.auto_approve_market_listing($1,$2)',[automatic,seller]), /permission denied/);
+    await actAs(seller);
+    assert.equal((await pg.query(submit,[automatic])).rows[0].status,'active');
+    assert.equal((await pg.query(submit,[automatic])).rows[0].status,'active');
+    await pg.exec('reset role');
+    assert.deepEqual((await pg.query('select channel from public.social_queue where listing_id=$1',[automatic])).rows, []);
+    await actAs(seller);
+    const promoted = (await pg.query("insert into public.listings(seller_id,title,description,price_cents,category,city) values ($1,'Tavolo in vendita','Solo tavolo',69000,'Casa','Codevilla') returning id",[seller])).rows[0].id;
+    await pg.query("insert into storage.objects(bucket_id,name) values ('listing-photos',$1)",[promoted + '/1']);
+    await pg.query('insert into public.listing_social_consents(listing_id) values ($1)',[promoted]);
+    assert.equal((await pg.query(submit,[promoted])).rows[0].status,'active');
+    assert.equal((await pg.query(submit,[promoted])).rows[0].status,'active');
+    await pg.exec('reset role');
+    assert.deepEqual((await pg.query('select channel,state from public.social_queue where listing_id=$1 order by channel',[promoted])).rows, [
+      { channel:'facebook',state:'queued' },
+      { channel:'instagram',state:'queued' },
+    ]);
+    for (const channel of ['facebook','instagram']) {
+      const job = (await pg.query('select * from public.claim_social_job($1)',[channel])).rows[0];
+      assert.equal(job.listing_id,promoted);
+      await pg.query('select public.record_meta_publication($1,$2)',[job.id,'12345']);
+      assert.deepEqual((await pg.query('select state,external_reference from public.social_queue where id=$1',[job.id])).rows,
+        [{ state:'posted',external_reference:'12345' }]);
+      await assert.rejects(pg.query('select public.record_meta_publication($1,$2)',[job.id,'12345']), /non disponibile/);
+      assert.deepEqual((await pg.query('select * from public.claim_social_job($1)',[channel])).rows,[]);
+    }
+    await actAs(seller);
+    await pg.query("select public.close_listing($1,'withdrawn')",[automatic]);
+    await pg.query("select public.close_listing($1,'withdrawn')",[promoted]);
     await actAs(buyer);
     const reportId = (await pg.query("insert into public.reports(listing_id,reason) values ($1,'Motivo da verificare') returning id",[listing])).rows[0].id;
     const reviewReport = 'select public.review_market_report($1,$2,$3)';
@@ -184,7 +222,7 @@ test('migrations enforce ownership, moderation, chat visibility, blocking and pr
     await pg.exec("reset role; set role service_role");
     assert.deepEqual((await pg.query("select * from public.claim_social_job('instagram')")).rows, []);
     await pg.exec("reset role");
-    assert.equal((await pg.query("select state from public.social_queue where channel='instagram'")).rows[0].state,'cancelled');
+    assert.equal((await pg.query("select state from public.social_queue where channel='instagram' and listing_id=$1",[listing])).rows[0].state,'cancelled');
     await actAs(seller);
     await pg.query('delete from public.user_blocks where blocked_id=$1', [buyer]);
     const requestId = '00000000-0000-0000-0000-000000000022';

@@ -17,6 +17,15 @@
       "environment": "production",
       "android": {
         "buildType": "app-bundle"
+      },
+      "distribution": "store"
+    }
+  },
+  "submit": {
+    "production": {
+      "ios": {
+        "ascAppId": "6845515753",
+        "appleTeamId": "KU86K23TNZ"
       }
     }
   }

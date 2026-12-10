@@ -19,6 +19,7 @@ import { categories, listingInput, parsePrice } from './src/market-rules.mjs';
 const website = 'https://www.eventiefiere.com';
 const oldMarket = 'https://marketplace.eventiefiere.com';
 const photoSizeLimit = 5 * 1024 * 1024;
+const listingAuthorizationVersion = '2026-12-10';
 const photoTypes = ['image/jpeg', 'image/png', 'image/webp'];
 
 function photoContentType(bytes) {
@@ -120,6 +121,7 @@ function Marketplace() {
   const [editing, setEditing] = useState(null);
   const [pickedPhotos, setPickedPhotos] = useState([]);
   const [socialConsent, setSocialConsent] = useState(false);
+  const [contentAuthorized, setContentAuthorized] = useState(false);
   const [pickedFairDays, setPickedFairDays] = useState([]);
   const [fairPickup, setFairPickup] = useState(false);
   const [calendarOpen, setCalendarOpen] = useState(false);
@@ -194,6 +196,7 @@ function Marketplace() {
     setMessage('');
     setEditing(null);
     setForm(emptyListing);
+    setContentAuthorized(false);
     setPickedPhotos([]);
     setSocialConsent(false);
     setPickedFairDays([]);
@@ -371,6 +374,7 @@ function Marketplace() {
   }
 
   async function saveListing() {
+    if (!contentAuthorized) throw new Error('Autorizza la pubblicazione di foto e testi per continuare.');
     const value = listingInput(form);
     let id = editing?.id;
     let uploaded = editing?.uploaded || 0;
@@ -407,13 +411,17 @@ function Marketplace() {
     } else {
       await result(db.from('listing_social_consents').delete().eq('listing_id', id));
     }
+    const status = await result(db.rpc('submit_market_listing', {
+      listing_uuid: id, authorization_version: listingAuthorizationVersion,
+    }));
     setForm(emptyListing);
+    setContentAuthorized(false);
     setEditing(null);
     setPickedPhotos([]);
     setSocialConsent(false);
     setPickedFairDays([]);
     setFairPickup(false);
-    setNotice('Annuncio salvato e inviato in moderazione.');
+    setNotice(status === 'active' ? 'Annuncio pubblicato.' : 'Annuncio salvato. I controlli automatici non ne consentono ancora la pubblicazione.');
   }
 
   async function edit(item) {
@@ -424,6 +432,7 @@ function Marketplace() {
       result(db.from('listing_social_consents').select('listing_id').eq('listing_id', item.id).maybeSingle()),
       listingFairDays(item.id),
     ]);
+    setContentAuthorized(false);
     setSocialConsent(Boolean(consent));
     setPickedFairDays(fairs);
     setFairPickup(fairs.some(fair => fair.pickup));
@@ -554,9 +563,15 @@ function Marketplace() {
             onPickup={setFairPickup} styles={s} Button={Button} busy={busy} />
           <Button quiet disabled={busy} label={socialConsent ? 'Consenso social concesso · revoca' : 'Consenti la promozione sui social'}
             onPress={() => setSocialConsent(!socialConsent)} />
-          <Button disabled={busy} label="Invia in moderazione"  onPress={() => run(saveListing)} />
+          <Text>Dichiaro di avere i diritti sui testi e sulle foto. Autorizzo Eventi e Fiere a mostrare questi contenuti nel marketplace, anche sul web, finché l’annuncio è visibile. La promozione sui social richiede una scelta separata.</Text>
+          <Pressable accessibilityRole="checkbox" accessibilityState={{ checked: contentAuthorized, disabled: busy }}
+            style={[s.button, s.quiet, busy && s.disabled]} disabled={busy} onPress={() => setContentAuthorized(value => !value)}>
+            <Text style={s.quietText}>{contentAuthorized ? '☑' : '☐'} Autorizzo la pubblicazione di foto e testi</Text>
+          </Pressable>
+          <Button disabled={busy || !contentAuthorized} label="Pubblica annuncio" onPress={() => run(saveListing)} />
           {editing && <Button quiet disabled={busy} label="Inizia un nuovo annuncio" onPress={() => {
             setEditing(null); setForm(emptyListing); setPickedPhotos([]); setSocialConsent(false);
+            setContentAuthorized(false);
             setPickedFairDays([]); setFairPickup(false);
           }} />}
         </View>}
