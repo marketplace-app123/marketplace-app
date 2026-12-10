@@ -1,0 +1,46 @@
+name: Eventi e Fiere Market TestFlight upload
+on:
+  workflow_dispatch:
+  push:
+    branches: [codex/market-social-dispatch]
+    paths: [.github/workflows/market-ios-testflight.yml]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: market-ios-testflight
+  cancel-in-progress: false
+
+jobs:
+  upload:
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    env:
+      CI: '1'
+      EXPO_NO_TELEMETRY: '1'
+      EXPO_TOKEN: ${{ secrets.EAS_ACCESS_TOKEN }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+          cache: npm
+      - run: npm ci
+      - name: Link the existing Expo project
+        run: |
+          node <<'NODE'
+          const fs = require('node:fs');
+          const app = JSON.parse(fs.readFileSync('app.json','utf8'));
+          const eas = JSON.parse(fs.readFileSync('eas.json','utf8'));
+          if (app.expo.ios.bundleIdentifier !== 'com.eventiefiere.market' ||
+              eas.submit.production.ios.ascAppId !== '6845515753') {
+            throw new Error('Unexpected Apple application destination');
+          }
+          app.expo.owner = 'marketplace123';
+          app.expo.slug = 'marketplace-hybrid';
+          fs.writeFileSync('app.json', JSON.stringify(app, null, 2) + '\n');
+          NODE
+          npx --yes eas-cli@28.2.0 project:init --account marketplace123 --non-interactive --force --no-icon
+      - name: Upload the signed iOS build to TestFlight
+        run: npx --yes eas-cli@28.2.0 submit --platform ios --profile production --id 77855baf-00f3-4da8-b898-ac310c5427e3 --non-interactive --wait
