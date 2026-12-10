@@ -43,4 +43,4 @@ jobs:
           NODE
           npx --yes eas-cli@28.2.0 project:init --account marketplace123 --non-interactive --force --no-icon
       - name: Upload the signed iOS build to TestFlight
-        run: npx --yes eas-cli@28.2.0 submit --platform ios --profile production --id 77855baf-00f3-4da8-b898-ac310c5427e3 --non-interactive --wait
+        run: npx --yes eas-cli@28.2.0 submit --platform ios --profile production --id 578ec4db-95a3-4747-b413-4bcddf77a181 --non-interactive --wait
