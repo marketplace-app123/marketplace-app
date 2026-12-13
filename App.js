@@ -475,7 +475,9 @@ function Marketplace() {
               setTab('Chat');
             })} />
             <Button quiet disabled={busy} label="Blocca venditore" onPress={() => run(async () => {
-              await result(db.from('user_blocks').insert({ blocked_id: detail.seller_id }));
+              await result(db.from('user_blocks').upsert({ user_id: user, blocked_id: detail.seller_id }, {
+                onConflict: 'user_id,blocked_id', ignoreDuplicates: true,
+              }));
               setNotice('Venditore bloccato per i nuovi messaggi.');
             })} />
           </>}
@@ -493,7 +495,8 @@ function Marketplace() {
           {sandboxCheckoutAvailable && detail.seller_id !== user && detail.kind !== 'wanted' && detail.price_cents > 0 &&
             <SandboxCheckout key={detail.id} listing={detail.id} onNativeCheckoutOpened={showOrdersAfterNativeCheckout}
               Button={Button} Choices={Choices} Field={Field} styles={s} run={run} busy={busy} />}
-          <Field label="Motivo della segnalazione" value={report} onChangeText={setReport} maxLength={500} />
+          <Field label="Motivo della segnalazione" value={report} onChangeText={setReport}
+            placeholder="Almeno 5 caratteri, ad es. Spam nell’annuncio" maxLength={500} />
           {detail.seller_id !== user && <Button quiet disabled={busy || report.trim().length < 5} label="Segnala venditore"
             onPress={() => run(async () => {
               await result(db.from('reports').insert({ reported_user_id: detail.seller_id, reason: report.trim() }));
