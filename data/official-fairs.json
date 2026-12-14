@@ -2,31 +2,6 @@
   "source": "https://www.eventiefiere.com/#eventi",
   "events": [
     {
-      "id": "2026-12-12-sbaracchiamo",
-      "name": "Sbaracchiamo",
-      "days": [
-        "2026-12-12",
-        "2026-12-13"
-      ],
-      "hours": "09:00–18:30"
-    },
-    {
-      "id": "2026-12-12-fiera-di-santa-lucia",
-      "name": "Fiera di Santa Lucia",
-      "days": [
-        "2026-12-12"
-      ],
-      "hours": "09:00–18:30"
-    },
-    {
-      "id": "2026-12-13-militaria-expo-codevilla",
-      "name": "Militaria Expo Codevilla",
-      "days": [
-        "2026-12-13"
-      ],
-      "hours": "09:00–18:30"
-    },
-    {
       "id": "2027-01-09-grande-mercatino-dellusato",
       "name": "Grande Mercatino dell’Usato",
       "days": [
