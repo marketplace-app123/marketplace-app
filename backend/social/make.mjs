@@ -1,7 +1,8 @@
 const channels = new Set(['facebook','instagram','tiktok','youtube']);
 const identifier = /^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/i;
+export const videoChannels = new Set(['tiktok','youtube']);
 
-export function makePayload({ job, listing, consent, publicOrigin, imageOrigin, images, fairs = [], now = Date.now() }) {
+export function makePayload({ job, listing, consent, publicOrigin, imageOrigin, images, videoUrl, fairs = [], now = Date.now() }) {
   if (!channels.has(job.channel) || !identifier.test(job.id) || !identifier.test(listing.id) ||
       job.listing_id !== listing.id || listing.status !== 'active' || consent !== true ||
       listing.expires_at && (!Number.isFinite(Date.parse(listing.expires_at)) || Date.parse(listing.expires_at) <= now)) {
@@ -19,6 +20,13 @@ export function makePayload({ job, listing, consent, publicOrigin, imageOrigin, 
   const url = new URL('/', publicOrigin);
   if (url.protocol !== 'https:' || url.username || url.password) throw new Error('Origine del mercato non valida.');
   url.searchParams.set('annuncio', listing.id);
+  let video;
+  if (videoChannels.has(job.channel)) {
+    video = new URL(videoUrl);
+    if (video.protocol !== 'https:' || video.origin !== source.origin || video.username || video.password ||
+        video.pathname !== '/storage/v1/object/sign/listing-promo-videos/' + job.id + '.mp4' ||
+        !video.searchParams.get('token')) throw new Error('Video promozionale non autorizzato.');
+  }
   const fairAddress = 'Strada Provinciale 1 n. 38, Codevilla (PV)';
   const schedule = fairs.map(({ name,day,hours,pickup }) => {
     const [year,month,date] = day.split('-');
@@ -28,6 +36,7 @@ export function makePayload({ job, listing, consent, publicOrigin, imageOrigin, 
     idempotency_key: job.id, listing_id: listing.id, channel: job.channel, destination: url.href,
     title: listing.title, description: listing.description.slice(0,200),
     price_cents: listing.price_cents, currency: 'EUR', category: listing.category, images: album,
+    ...(video && { video_url:video.href, test_mode:true }),
     ...(fairs.length && { presence: { venue:'Tucano Fiere', address:fairAddress, days:fairs, caption:['Tucano Fiere · ' + fairAddress, ...schedule].join('\n') } }),
   };
 }

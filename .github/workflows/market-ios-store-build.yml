@@ -1,0 +1,57 @@
+name: Eventi e Fiere Market iOS build
+on:
+  workflow_dispatch:
+  push:
+    branches: [codex/market-social-dispatch]
+    paths: [.github/workflows/market-ios-store-build.yml]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: market-ios-store-build
+  cancel-in-progress: false
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    env:
+      CI: '1'
+      EXPO_NO_TELEMETRY: '1'
+      EXPO_TOKEN: ${{ secrets.EAS_ACCESS_TOKEN }}
+      EXPO_PUBLIC_SUPABASE_URL: https://fbsirowumlndnbcravts.supabase.co
+      EXPO_PUBLIC_SUPABASE_PUBLISHABLE_KEY: sb_publishable_UeoS-yrpErc8jNT5s7-a5g_1KW8a2CO
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+          cache: npm
+      - run: npm ci
+      - name: Link the existing Expo project and configure iOS
+        run: |
+          node <<'NODE'
+          const fs = require('node:fs');
+          const app = JSON.parse(fs.readFileSync('app.json','utf8'));
+          if (app.expo.ios.bundleIdentifier !== 'com.eventiefiere.market') {
+            throw new Error('Unexpected iOS bundle identifier');
+          }
+          app.expo.owner = 'marketplace123';
+          app.expo.slug = 'marketplace-hybrid';
+          fs.writeFileSync('app.json', JSON.stringify(app, null, 2) + '\n');
+
+          const eas = JSON.parse(fs.readFileSync('eas.json','utf8'));
+          eas.cli.appVersionSource = 'remote';
+          eas.build.production.ios = { ...eas.build.production.ios, autoIncrement: 'buildNumber' };
+          eas.build.production.env = {
+            EXPO_PUBLIC_SUPABASE_URL: process.env.EXPO_PUBLIC_SUPABASE_URL,
+            EXPO_PUBLIC_SUPABASE_PUBLISHABLE_KEY: process.env.EXPO_PUBLIC_SUPABASE_PUBLISHABLE_KEY
+          };
+          fs.writeFileSync('eas.json', JSON.stringify(eas, null, 2) + '\n');
+          NODE
+          npx --yes eas-cli@28.2.0 project:init --account marketplace123 --non-interactive --force --no-icon
+      - name: Queue a signed iOS build
+        run: |
+          npx --yes eas-cli@28.2.0 build --platform ios --profile production --non-interactive --no-wait --json > build.json
+          node -e 'const [build] = require("./build.json"); if (Number(build.appBuildVersion) <= 1 || !build.appBuildVersion) throw new Error("This build number is already on TestFlight"); console.log(JSON.stringify({id:build.id, appBuildVersion:build.appBuildVersion, status:build.status}));'
