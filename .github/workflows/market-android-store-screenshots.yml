@@ -1,0 +1,115 @@
+name: Capture Android store screenshots from the production bundle
+on:
+  workflow_dispatch:
+  push:
+    branches: [eventiefiere-market-v3]
+    paths: [.github/workflows/market-android-store-screenshots.yml]
+permissions:
+  contents: read
+jobs:
+  screenshots:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+      - name: Download the exact production build from EAS
+        env:
+          EXPO_TOKEN: ${{ secrets.EAS_ACCESS_TOKEN }}
+          CI: '1'
+          EXPO_NO_TELEMETRY: '1'
+        run: |
+          set -euo pipefail
+          for attempt in $(seq 1 36); do
+            npx --yes eas-cli@28.2.0 build:view 450d9122-e62f-4ff1-834f-0209df8ebd8f --json > "$RUNNER_TEMP/build.json"
+            status=$(node -p 'require(process.env.RUNNER_TEMP + "/build.json").status')
+            echo "Production build status: $status"
+            if [ "$status" = FINISHED ]; then break; fi
+            if [ "$status" = ERRORED ] || [ "$status" = CANCELED ]; then exit 1; fi
+            sleep 30
+          done
+          test "$status" = FINISHED
+          url=$(node -p 'const b=require(process.env.RUNNER_TEMP+"/build.json"); b.artifacts?.buildUrl || b.artifacts?.applicationArchiveUrl || ""')
+          test -n "$url"
+          curl --fail --location --silent --show-error "$url" -o "$RUNNER_TEMP/market.aab"
+          unzip -tq "$RUNNER_TEMP/market.aab"
+      - name: Derive a universal APK for local emulator testing only
+        run: |
+          set -euo pipefail
+          curl -fsSL https://github.com/google/bundletool/releases/download/1.18.1/bundletool-all-1.18.1.jar -o "$RUNNER_TEMP/bundletool.jar"
+          java -jar "$RUNNER_TEMP/bundletool.jar" validate --bundle="$RUNNER_TEMP/market.aab"
+          java -jar "$RUNNER_TEMP/bundletool.jar" build-apks --bundle="$RUNNER_TEMP/market.aab" --output="$RUNNER_TEMP/market.apks" --mode=universal
+          unzip -j "$RUNNER_TEMP/market.apks" universal.apk -d "$RUNNER_TEMP"
+      - name: Enable KVM
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+      - name: Capture actual screens
+        run: |
+          set -euo pipefail
+          image='system-images;android-35;google_apis;x86_64'
+          tools="$ANDROID_HOME/cmdline-tools/latest/bin"
+          if [ ! -x "$tools/sdkmanager" ]; then
+            manager="$(find "$ANDROID_HOME/cmdline-tools" -type f -name sdkmanager -print -quit)"
+            test -n "$manager"
+            tools="$(dirname "$manager")"
+          fi
+          "$tools/sdkmanager" platform-tools emulator "$image"
+          export PATH="$ANDROID_HOME/platform-tools:$PATH"
+          export ANDROID_AVD_HOME="$RUNNER_TEMP/market-avd"
+          mkdir -p "$ANDROID_AVD_HOME" "$RUNNER_TEMP/store-screenshots"
+          printf 'no\n' | "$tools/avdmanager" create avd --force --name evf_ci --package "$image" --path "$ANDROID_AVD_HOME/evf_ci.avd"
+          adb start-server
+          "$ANDROID_HOME/emulator/emulator" -avd evf_ci -no-window -no-audio -no-snapshot -no-boot-anim -gpu swiftshader_indirect > "$RUNNER_TEMP/market-emulator.log" 2>&1 &
+          timeout 120 adb wait-for-device
+          for attempt in $(seq 1 36); do
+            if [ "$(adb shell getprop sys.boot_completed | tr -d '\r')" = 1 ]; then break; fi
+            sleep 5
+          done
+          test "$(adb shell getprop sys.boot_completed | tr -d '\r')" = 1
+          adb shell input keyevent 82
+          adb shell wm size 1080x1920
+          adb shell wm density 440
+          adb install "$RUNNER_TEMP/universal.apk"
+          adb shell am start -W -n com.eventiefiere.vetrinaapp/.MainActivity | tee "$RUNNER_TEMP/market-app-start.log"
+          grep -q 'Status: ok' "$RUNNER_TEMP/market-app-start.log"
+          sleep 12
+          adb shell pidof com.eventiefiere.vetrinaapp
+          capture() { adb exec-out screencap -p > "$RUNNER_TEMP/store-screenshots/$1.png"; }
+          tap_label() {
+            adb shell uiautomator dump /sdcard/evf-ui.xml >/dev/null
+            adb pull /sdcard/evf-ui.xml "$RUNNER_TEMP/evf-ui.xml" >/dev/null
+            coords=$(python - "$1" "$RUNNER_TEMP/evf-ui.xml" <<'PY'
+          import sys, re, xml.etree.ElementTree as ET
+          label, path=sys.argv[1:]
+          for node in ET.parse(path).iter('node'):
+              if node.get('text')==label or node.get('content-desc')==label:
+                  numbers=list(map(int,re.findall(r'\d+',node.get('bounds',''))))
+                  if len(numbers)==4:
+                      x1,y1,x2,y2=numbers
+                      print((x1+x2)//2,(y1+y2)//2); break
+          else:
+              raise SystemExit('UI label not found: '+label)
+          PY
+            )
+            adb shell input tap $coords
+            sleep 3
+          }
+          capture 01-home
+          tap_label 'Fiere e prenotazioni'
+          capture 02-fiere
+          tap_label 'Chiudi calendario'
+          tap_label 'Vendi'
+          capture 03-vendi
+          tap_label 'Profilo'
+          capture 04-profilo
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: market-android-store-screenshots
+          path: ${{ runner.temp }}/store-screenshots/*.png
+          retention-days: 14
+          if-no-files-found: warn
