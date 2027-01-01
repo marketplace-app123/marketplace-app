@@ -37,8 +37,14 @@ export function verifyStripeEvent(rawBody, signature, signingSecret, now = Date.
   return event;
 }
 
+// Both standard and restricted Stripe sandbox keys are valid. Never accept live or publishable keys.
+export function isStripeTestKey(key) {
+  return typeof key === 'string' && key.trim() === key &&
+    /^(?:sk|rk)_test_[A-Za-z0-9]+$/.test(key);
+}
+
 export function stripeSandbox({ key, returnOrigin, request = fetch }) {
-  if (!/^sk_test_[a-z0-9]+$/i.test(key ?? '')) throw new Error('È necessaria una chiave Stripe di test');
+  if (!isStripeTestKey(key)) throw new Error('È necessaria una chiave Stripe di test');
   const origin = new URL(returnOrigin);
   if (origin.protocol !== 'https:' && !(origin.protocol === 'http:' && origin.hostname === 'localhost')) {
     throw new Error('Origine di ritorno non valida');
