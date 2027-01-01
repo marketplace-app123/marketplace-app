@@ -15,6 +15,10 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: '24'
+      - run: npm ci
+      - name: Link the existing Expo project for EAS build lookup
+        run: |
+          node -e 'const fs=require("fs"), a=require("./app.json"); a.expo.owner="marketplace123"; a.expo.slug="marketplace-hybrid"; a.expo.extra={...a.expo.extra,eas:{...a.expo.extra?.eas,projectId:"0c8bcc09-18f4-4ae9-9927-d05379a80e6d"}}; fs.writeFileSync("app.json",JSON.stringify(a,null,2))'
       - name: Download the exact production build from EAS
         env:
           EXPO_TOKEN: ${{ secrets.EAS_ACCESS_TOKEN }}
@@ -23,7 +27,7 @@ jobs:
         run: |
           set -euo pipefail
           for attempt in $(seq 1 36); do
-            npx --yes eas-cli@28.2.0 build:view 450d9122-e62f-4ff1-834f-0209df8ebd8f --json > "$RUNNER_TEMP/build.json"
+            npx --yes eas-cli@28.2.0 build:view f188cf6c-a7dd-49a7-b0a7-d2b5415eb6cd --json > "$RUNNER_TEMP/build.json"
             status=$(node -p 'require(process.env.RUNNER_TEMP + "/build.json").status')
             echo "Production build status: $status"
             if [ "$status" = FINISHED ]; then break; fi
