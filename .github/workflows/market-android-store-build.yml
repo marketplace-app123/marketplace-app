@@ -1,0 +1,67 @@
+name: Eventi e Fiere Market Android production build
+on:
+  workflow_dispatch:
+  push:
+    branches: [eventiefiere-market-v3]
+    paths: [.github/workflows/market-android-store-build.yml]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: market-android-store-build
+  cancel-in-progress: false
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    env:
+      CI: '1'
+      EXPO_NO_TELEMETRY: '1'
+      EXPO_PUBLIC_SUPABASE_URL: https://fbsirowumlndnbcravts.supabase.co
+      EXPO_PUBLIC_SUPABASE_PUBLISHABLE_KEY: sb_publishable_UeoS-yrpErc8jNT5s7-a5g_1KW8a2CO
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+          cache: npm
+      - run: npm ci
+      - run: npm test
+      - name: Configure the existing EAS project and Android app
+        run: |
+          node <<'NODE'
+          const fs = require('node:fs');
+          const app = JSON.parse(fs.readFileSync('app.json','utf8'));
+          if (app.expo.android.package !== 'com.eventiefiere.vetrinaapp') {
+            throw new Error('Unexpected Android package');
+          }
+          app.expo.owner = 'marketplace123';
+          app.expo.slug = 'marketplace-hybrid';
+          app.expo.extra = {
+            ...app.expo.extra,
+            eas: { ...app.expo.extra?.eas, projectId: '0c8bcc09-18f4-4ae9-9927-d05379a80e6d' }
+          };
+          fs.writeFileSync('app.json', JSON.stringify(app, null, 2) + '\n');
+
+          const eas = JSON.parse(fs.readFileSync('eas.json','utf8'));
+          eas.cli.appVersionSource = 'remote';
+          eas.build.production.android = {
+            ...eas.build.production.android,
+            buildType: 'app-bundle',
+            autoIncrement: 'versionCode'
+          };
+          eas.build.production.env = {
+            ...eas.build.production.env,
+            EXPO_PUBLIC_SUPABASE_URL: process.env.EXPO_PUBLIC_SUPABASE_URL,
+            EXPO_PUBLIC_SUPABASE_PUBLISHABLE_KEY: process.env.EXPO_PUBLIC_SUPABASE_PUBLISHABLE_KEY
+          };
+          fs.writeFileSync('eas.json', JSON.stringify(eas, null, 2) + '\n');
+          NODE
+      - name: Queue a signed Android App Bundle (no submission)
+        env:
+          EXPO_TOKEN: ${{ secrets.EAS_ACCESS_TOKEN }}
+        run: |
+          npx --yes eas-cli@28.2.0 build --platform android --profile production --non-interactive --no-wait --json > build.json
+          node -e 'const [build] = require("./build.json"); if (!build?.id) throw new Error("No EAS build ID"); console.log(JSON.stringify({id:build.id, appBuildVersion:build.appBuildVersion, status:build.status}));'
