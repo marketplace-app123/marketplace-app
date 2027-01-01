@@ -1,5 +1,5 @@
 import { randomUUID } from 'node:crypto';
-import { stripeSandbox } from '../backend/payments/stripe-sandbox.mjs';
+import { stripeSandbox, isStripeTestKey } from '../backend/payments/stripe-sandbox.mjs';
 import { sendcloud } from '../backend/shipping/sendcloud.mjs';
 
 const settings = process.env;
@@ -7,7 +7,7 @@ const settings = process.env;
 async function checkStripe() {
   const key = settings.MARKET_STRIPE_TEST_KEY;
   if (!key) return 'credenziale mancante';
-  if (!/^sk_test_[a-z0-9]+$/i.test(key)) throw new Error('test configuration');
+  if (!isStripeTestKey(key)) throw new Error('test configuration');
   const stripe = stripeSandbox({
     key, returnOrigin: 'https://example.com',
     request: async (url, options) => {
