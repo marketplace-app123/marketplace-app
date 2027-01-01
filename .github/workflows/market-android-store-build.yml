@@ -31,6 +31,8 @@ jobs:
       - run: npm test
       - name: Verify the in-app privacy link
         run: grep -F 'https://eventiefiere.com/privacy-market' App.js
+      - name: Verify the account self-deletion flow is included
+        run: grep -F 'market-self-deletion' src/PrivacyRequests.js
       - name: Configure the existing EAS project and Android app
         run: |
           node <<'NODE'
