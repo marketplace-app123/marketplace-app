@@ -44,8 +44,13 @@ jobs:
           set -euo pipefail
           curl -fsSL https://github.com/google/bundletool/releases/download/1.18.1/bundletool-all-1.18.1.jar -o "$RUNNER_TEMP/bundletool.jar"
           java -jar "$RUNNER_TEMP/bundletool.jar" validate --bundle="$RUNNER_TEMP/market.aab"
-          java -jar "$RUNNER_TEMP/bundletool.jar" build-apks --bundle="$RUNNER_TEMP/market.aab" --output="$RUNNER_TEMP/market.apks" --mode=universal
+          # This disposable key signs the emulator-only APK, never the Play AAB.
+          keytool -genkeypair -keystore "$RUNNER_TEMP/emulator-test.jks" -storepass android -keypass android -alias emulator-test -keyalg RSA -keysize 2048 -validity 2 -dname "CN=Emulator Test"
+          java -jar "$RUNNER_TEMP/bundletool.jar" build-apks --bundle="$RUNNER_TEMP/market.aab" --output="$RUNNER_TEMP/market.apks" --mode=universal --ks="$RUNNER_TEMP/emulator-test.jks" --ks-pass=pass:android --ks-key-alias=emulator-test --key-pass=pass:android
+          signer="$(find "$ANDROID_HOME/build-tools" -type f -name apksigner | sort -V | tail -1)"
+          test -x "$signer"
           unzip -j "$RUNNER_TEMP/market.apks" universal.apk -d "$RUNNER_TEMP"
+          "$signer" verify "$RUNNER_TEMP/universal.apk"
       - name: Enable KVM
         run: |
           echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
