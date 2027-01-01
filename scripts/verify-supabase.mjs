@@ -8,6 +8,7 @@ import { createHmac, randomUUID } from 'node:crypto';
 import { once } from 'node:events';
 import { sendcloud } from '../backend/shipping/sendcloud.mjs';
 import { createSandboxServer } from '../backend/payments/server.mjs';
+import { isStripeTestKey } from '../backend/payments/stripe-sandbox.mjs';
 import { createClient } from '@supabase/supabase-js';
 
 const env = parseEnv(execFileSync(process.env.MARKET_SUPABASE_CLI || 'supabase', ['status','-o','env'], {
@@ -117,7 +118,7 @@ console.log('Supabase locale: accesso, Storage privato, moderazione, preferiti, 
 await data(operator.from('commercial_settings').update({ sandbox_orders_enabled:true }).eq('singleton',true));
 const stripeKey = process.env.MARKET_STRIPE_TEST_KEY;
 if (stripeKey) {
-  assert.ok(/^sk_test_[a-z0-9]+$/i.test(stripeKey), 'È richiesta una chiave Stripe di test');
+  assert.ok(isStripeTestKey(stripeKey), 'È richiesta una chiave Stripe di test');
   const signingSecret = 'whsec_' + randomUUID();
   await data(seller.db.rpc('save_sandbox_listing_package', {
     item_uuid:listing.id, origin_postal:'27050', grams:750, length:30, width:20, height:15,
