@@ -29,6 +29,8 @@ jobs:
           cache: npm
       - run: npm ci
       - run: npm test
+      - name: Verify the in-app privacy link
+        run: grep -F 'https://eventiefiere.com/privacy-market' App.js
       - name: Configure the existing EAS project and Android app
         run: |
           node <<'NODE'
