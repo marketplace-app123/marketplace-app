@@ -616,9 +616,18 @@ function Marketplace() {
             <Text selectable>{restriction.reason}</Text>
             <Text>Puoi consultare lo storico e gestire le richieste privacy. Nuovi annunci, messaggi, offerte e ordini sono sospesi.</Text>
           </View>}
+          <PrivacyRequests key={user} user={user} Button={Button} Field={Field} styles={s} run={run}
+            busy={busy} setNotice={setNotice} onDeleted={async () => {
+              // The server has already confirmed hard deletion. Clear local
+              // session and any personal information that was on screen.
+              await db.auth.signOut({ scope: 'local' }).catch(() => {});
+              setSession(null); setMode('login'); setEmail(''); setPassword('');
+              setDisplayName(''); setSellerType('private'); setDetail(null);
+              setDetailPhotos([]); setStorefront(null); setReport('');
+              setPaymentNotice(''); setReturnedFromCheckout(false);
+              setNotice('Account eliminato definitivamente.');
+            }} />
           {profile && <>
-            <PrivacyRequests key={user} user={user} Button={Button} styles={s} run={run}
-              busy={busy} setNotice={setNotice} />
             <ReportHistory key={user + ':reports'} user={user} Button={Button} styles={s} run={run} busy={busy} />
             {sandboxCheckoutAvailable && <SandboxOrders key={user} user={user} returnedFromCheckout={returnedFromCheckout}
               onReturnChecked={finishCheckoutReturn} Button={Button} Choices={Choices} Field={Field} styles={s} run={run} busy={busy} />}
