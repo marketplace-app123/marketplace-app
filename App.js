@@ -590,6 +590,7 @@ function Marketplace() {
           : <Text>Apri un annuncio per contattare il venditore.</Text>}
       </> : <>
         <Text style={s.hero}>Profilo</Text>
+        <Button quiet label="Informativa privacy" onPress={() => link("https://eventiefiere.com/privacy-market")} />
         {(!session || mode === 'newPassword') ? <View style={s.card}>
           {mode !== 'newPassword' && <Field label="Email" value={email} onChangeText={setEmail}
             keyboardType="email-address" autoCapitalize="none" />}
