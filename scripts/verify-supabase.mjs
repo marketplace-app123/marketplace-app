@@ -141,10 +141,33 @@ if (stripeKey) {
     },
   });
 
+  const safeTransport = value => typeof value === 'string' && /^[a-z0-9_]{1,80}$/i.test(value) ? value : undefined;
   const liveSandbox = createSandboxServer({
     supabaseUrl:url.href, publishableKey:env.ANON_KEY || env.PUBLISHABLE_KEY,
     serviceKey:env.SERVICE_ROLE_KEY || env.SECRET_KEY, stripeKey,
     webhookSecret:signingSecret, returnOrigin:'https://example.com', shippingProvider,
+    // CI only: sanitized diagnostics for the real Stripe TEST adapter, without keys,
+    // request bodies, response messages, identifiers or customer information.
+    stripeRequest:async (target, options) => {
+      try {
+        const response = await fetch(target, options);
+        const body = await response.clone().json().catch(() => ({}));
+        const safeCode = value => typeof value === 'string' && /^[a-z0-9_]{1,80}$/i.test(value) ? value : undefined;
+        if (!response.ok) console.error('Stripe sandbox diagnostic', JSON.stringify({
+          httpStatus:response.status, errorType:safeCode(body.error?.type), errorCode:safeCode(body.error?.code),
+          parameter:safeCode(body.error?.param),
+        }));
+        else if (target.endsWith('/checkout/sessions')) console.info('Stripe sandbox response validation', JSON.stringify({
+          httpStatus: response.status, testMode:body.livemode === false, currency: safeCode(body.currency),
+          totalCents: Number.isSafeInteger(body.amount_total) ? body.amount_total : undefined,
+          testSessionId: /^cs_test_[a-z0-9_]+$/i.test(body.id ?? ''), expectedCheckoutHost: (() => { try { return new URL(body.url).origin === 'https://checkout.stripe.com'; } catch {return false;} })(),
+        }));
+        return response;
+      } catch (error) {
+        console.error('Stripe sandbox transport diagnostic', JSON.stringify({errorType:safeTransport(error?.name),causeCode:safeTransport(error?.cause?.code)}));
+        throw error;
+      }
+    },
     refundsEnabled:process.env.MARKET_STRIPE_REFUND_CHECK === 'true',
   });
   async function stripe(path, method = 'GET', body) {
