@@ -4,9 +4,10 @@ import { randomUUID } from 'node:crypto';
 import { once } from 'node:events';
 import { setTimeout as delay } from 'node:timers/promises';
 import { createSandboxServer } from '../backend/payments/server.mjs';
+import { isStripeTestKey } from '../backend/payments/stripe-sandbox.mjs';
 
 export async function verifyStripePayment({ stripeKey, supabaseUrl, publishableKey, serviceKey, buyer, listingId }) {
-  assert.ok(/^sk_test_[a-z0-9]+$/i.test(stripeKey), 'È richiesta una chiave Stripe di test');
+  assert.ok(isStripeTestKey(stripeKey), 'È richiesta una chiave Stripe di test');
   const { chromium } = await import(process.env.MARKET_PLAYWRIGHT_MODULE);
   const target = 'http://127.0.0.1:3101';
   const manual = process.env.MARKET_STRIPE_MANUAL === 'true';
