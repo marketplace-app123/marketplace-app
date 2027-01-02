@@ -2,7 +2,7 @@ name: Eventi e Fiere Market native beta
 on:
   workflow_dispatch:
   push:
-    branches: [eventiefiere-market-v3]
+    branches: [eventiefiere-market-v3, codex/market-social-dispatch]
     paths:
       - App.js
       - app.config.js
@@ -22,6 +22,7 @@ env:
   APP_VARIANT: preview
 jobs:
   android:
+    if: github.ref_name != 'codex/market-social-dispatch'
     runs-on: ubuntu-latest
     timeout-minutes: 30
     steps:
@@ -46,6 +47,10 @@ jobs:
           if-no-files-found: error
           retention-days: 5
   ios-simulator:
+    env:
+      APP_VARIANT: ${{ github.ref_name == 'codex/market-social-dispatch' && 'production' || 'preview' }}
+      EXPO_PUBLIC_SUPABASE_URL: https://fbsirowumlndnbcravts.supabase.co
+      EXPO_PUBLIC_SUPABASE_PUBLISHABLE_KEY: sb_publishable_UeoS-yrpErc8jNT5s7-a5g_1KW8a2CO
     runs-on: macos-26
     timeout-minutes: 40
     steps:
@@ -82,7 +87,8 @@ jobs:
       - name: Compile and package a simulator build
         working-directory: ios
         run: |
-          project=EventieFiereMarketBeta
+          project=EventieFiereMarket
+          if [ "$APP_VARIANT" = preview ]; then project=EventieFiereMarketBeta; fi
           xcodebuild -workspace "$project.xcworkspace" -scheme "$project" -configuration Release \
             -sdk iphonesimulator -destination 'generic/platform=iOS Simulator' \
             -derivedDataPath "$RUNNER_TEMP/market-ios" CODE_SIGNING_ALLOWED=NO build
@@ -93,7 +99,10 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          app="$RUNNER_TEMP/market-ios/Build/Products/Release-iphonesimulator/EventieFiereMarketBeta.app"
+          project=EventieFiereMarket
+          bundle=com.eventiefiere.market
+          if [ "$APP_VARIANT" = preview ]; then project=EventieFiereMarketBeta; bundle=com.eventiefiere.market.beta; fi
+          app="$RUNNER_TEMP/market-ios/Build/Products/Release-iphonesimulator/$project.app"
           mkdir -p "$RUNNER_TEMP/market-ios-screens"
           for model in iPhone iPad; do
             device="$(xcrun simctl list devices available -j | MODEL="$model" node -e '
@@ -107,7 +116,7 @@ jobs:
             xcrun simctl boot "$device"
             xcrun simctl bootstatus "$device" -b
             xcrun simctl install "$device" "$app"
-            xcrun simctl launch "$device" com.eventiefiere.market.beta
+            xcrun simctl launch "$device" "$bundle"
             xcrun simctl io "$device" screenshot "$RUNNER_TEMP/market-ios-screens/$model.png"
             xcrun simctl shutdown "$device"
           done
